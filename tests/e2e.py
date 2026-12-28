@@ -168,6 +168,9 @@ check("liens visibles par leur auteur seulement", len(bob.json("GET", "/api/link
 check("fermeture par un autre refusée", axb.raw("DELETE", "/api/links/" + tok)[0] == 404 and bob.json("GET", "/api/shared/" + tok)[0] == 200)
 check("lien fermé", bob.json("DELETE", "/api/links/" + tok)[0] == 200 and axb.json("GET", "/api/shared/" + tok)[0] == 404)
 share(bob, "axb", "read")
+r = bob.json("POST", "/api/radio", {"id": track["id"]})[1]["songs"]
+check("radio tirée de la bibliothèque, sans le titre de départ", [x["id"] for x in r] == [other["id"]], r)
+check("radio : titre inconnu ou personne non connectée", bob.json("POST", "/api/radio", {"id": "rien"})[0] == 404 and nobody.json("POST", "/api/radio", {"id": track["id"]})[0] == 401)
 check("lecture enregistrée", bob.json("POST", "/api/play-event", {"id": track["id"], "title": "Premier essai", "artist": "Artiste Test", "duration": 6})[0] == 200)
 check("statistiques personnelles", bob.json("GET", "/api/profile")[1]["total_plays"] == 1 and axb.json("GET", "/api/profile")[1]["total_plays"] == 0)
 o = admin.json("GET", "/api/admin/overview")[1]

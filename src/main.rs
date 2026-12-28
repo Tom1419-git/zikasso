@@ -1,5 +1,6 @@
 mod nav_identity;
 mod mix;
+mod radio;
 mod safe_fetch;
 mod requests;
 mod upload;
@@ -4426,6 +4427,7 @@ async fn main() {
         .route("/api/playlists/:id/remove", post(api_playlist_remove))
         .route("/api/playlists/:id/delete", post(api_playlist_delete))
         .route("/api/playlists/:id/share", get(share::members).post(share::grant))
+        .route("/api/radio", post(radio::next))
         .route("/api/links", get(share::mine).post(share::create))
         .route("/api/links/:token", axum::routing::delete(share::revoke))
         .route("/api/shared/:token", get(share::open))

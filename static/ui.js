@@ -344,7 +344,36 @@ async function toggleFav(id) {
   if (p) { p.songCount = state.favs.size; refreshLibrary(); }
   if (state.view === 'playlist' && state.currentPlaylistObj?.favorites) openPlaylist(state.currentPlaylistObj.id, true);
 }
+/* ---------- Radio : la file se remplit toute seule, à partir de la bibliothèque ---------- */
+async function startRadio(song) {
+  if (!song?.id || song.type === 'podcast') return;
+  let songs;
+  try { songs = (await postJson('/api/radio', { id: song.id })).songs; }
+  catch { return showToast('La radio n\'a pas pu démarrer'); }
+  if (!songs.length) return showToast('Il faut d\'autres titres dans ta bibliothèque pour lancer une radio');
+  const cur = state.playQueue[state.playIdx];
+  // Le titre de départ est déjà en lecture : il continue, seule la suite change.
+  if (cur?.id === song.id && !cur.offline) { state.playQueue = [cur, ...songs.map(queueItem)]; state.playIdx = 0; state.radio = { id: song.id, title: song.title }; onTrackChanged(); updatePlayQueuePill(); }
+  else { state.playQueue = [queueItem(song), ...songs.map(queueItem)]; state.radio = { id: song.id, title: song.title }; playAt(0); }
+  showToast(`Radio lancée d'après «\u00a0${song.title}\u00a0»`);
+}
+let radioBusy = false;
+async function feedRadio() {
+  const r = state.radio;
+  if (!r || radioBusy || state.playQueue.length - state.playIdx > 6) return;
+  radioBusy = true;
+  try {
+    const { songs } = await postJson('/api/radio', { id: r.id, exclude: state.playQueue.slice(-2000).map(q => q.id) });
+    if (state.radio === r) { state.playQueue.push(...songs.map(queueItem)); updatePlayQueuePill(); if (document.getElementById('panel').dataset.tab === 'queue') renderPlayQueueBody(); }
+  } catch {}
+  radioBusy = false;
+}
+function stopRadio() { state.radio = null; renderPlayQueueBody(); showToast('Radio arrêtée : la file ne se remplit plus'); }
+
 function onTrackChanged() {
+  feedRadio();
+  const playing = state.playQueue[state.playIdx];
+  document.getElementById('npRadio').hidden = !playing || playing.type === 'podcast' || !!playing.offline;
   markFavs();
   markPlaying(); refreshTint();
   if (lyricsVisible()) loadLyrics();

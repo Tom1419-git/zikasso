@@ -412,7 +412,7 @@ button, input, select, textarea { font-family:inherit; }
 .fav:hover { color:var(--text); transform:scale(1.12); }
 .fav.on { color:var(--f2, var(--accent)); }
 .fav:active { transform:scale(.86); }
-#npFav .fav { width:46px; height:46px; } #npFav .ic { width:26px; height:26px; }
+#npFav .fav, #npRadio { width:46px; height:46px; flex-basis:46px; } .fav[hidden] { display:none; } #npFav { margin-left:auto; } #npRadio .ic, #npFav .ic { width:26px; height:26px; }
 .np-line { display:flex; align-items:center; justify-content:space-between; gap:12px; } .np-line > div { min-width:0; }
 @media (hover:hover) and (min-width:861px) { .trk .fav:not(.on) { opacity:0; } .trk:hover .fav, .trk .fav:focus-visible { opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .fav, .fav:hover, .fav:active { transition:none; transform:none; } }
@@ -423,3 +423,4 @@ button, input, select, textarea { font-family:inherit; }
 .link-row { display:grid; gap:8px; padding:14px 0; border-bottom:1px solid var(--border); } .link-row:last-child { border:0; }
 .link-top { display:flex; align-items:center; gap:8px; } .link-top > div { flex:1; min-width:0; } .link-top b { display:block; } .link-top small { color:var(--muted); }
 .link-row .input { min-width:0; width:100%; font-size:.86rem; padding:9px 12px; }
+.radio-on { display:flex; align-items:center; gap:12px; padding:12px 14px; margin-bottom:18px; border-radius:12px; background:color-mix(in srgb, var(--accent) 13%, transparent); } .radio-on > .ic { color:var(--accent); flex:none; } .radio-on > div { flex:1; min-width:0; } .radio-on b, .radio-on small { display:block; } .radio-on small { color:var(--muted); }
