@@ -223,6 +223,7 @@ fn same_origin(headers: &HeaderMap, cfg: &Config) -> bool {
 /// Tout ce qui n'est pas dans cette liste demande une session.
 fn is_public(path: &str) -> bool {
     matches!(path, "/" | "/login" | "/healthz" | "/logo.png" | "/logo-petit.png" | "/manifest.json" | "/sw.js" | "/offline.js" | "/ui.css" | "/ui.js"
+        | "/polices/titre.woff2" | "/polices/titre-ext.woff2" | "/polices/texte.woff2" | "/polices/texte-ext.woff2"
         | "/api/auth/status" | "/api/auth/setup" | "/api/auth/login" | "/api/auth/logout" | "/api/auth/oidc/start" | "/api/auth/oidc/callback")
 }
 

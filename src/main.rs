@@ -4253,6 +4253,18 @@ mod matching_tests {
     }
 }
 
+/// Polices livrées avec l'application : aucun appel à un service extérieur.
+async fn font(Path(name): Path<String>) -> Result<Response, StatusCode> {
+    let data: &'static [u8] = match name.as_str() {
+        "titre.woff2" => include_bytes!("../static/polices/titre.woff2"),
+        "titre-ext.woff2" => include_bytes!("../static/polices/titre-ext.woff2"),
+        "texte.woff2" => include_bytes!("../static/polices/texte.woff2"),
+        "texte-ext.woff2" => include_bytes!("../static/polices/texte-ext.woff2"),
+        _ => return Err(StatusCode::NOT_FOUND),
+    };
+    Ok(([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=604800")], data).into_response())
+}
+
 async fn login_html() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], include_str!(concat!(env!("OUT_DIR"), "/login.html")))
 }
@@ -4345,6 +4357,7 @@ async fn main() {
         .route("/sw.js", get(sw_js))
         .route("/offline.js", get(offline_js))
         .route("/ui.css", get(ui_css))
+        .route("/polices/:name", get(font))
         .route("/ui.js", get(ui_js))
         .route("/api/me", get(api_me))
         .route("/api/home", get(api_home))
