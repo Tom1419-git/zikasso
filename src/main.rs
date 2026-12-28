@@ -3656,9 +3656,9 @@ async fn search_worker(state: AppState) {
                     item.detail = "Recherche de torrents...".into();
                     *state.current_item.write().await = Some(item.clone());
                     let found = torrents::search(&src.prowlarr, &format!("{clean_art} {clean_tit}")).await.unwrap_or_else(|e| { eprintln!("Prowlarr : {e}"); Vec::new() });
-                    let words = significant_words(&clean_art);
+                    let words: Vec<String> = norm(&clean_art).split_whitespace().map(str::to_owned).collect();
                     // Le nom doit citer l'artiste, et un seul titre ne justifie pas une discographie entière.
-                    let best = found.iter().find(|f| f.size < 1_600_000_000 && { let n = norm(&f.title); !words.is_empty() && words.iter().all(|w| n.contains(w.as_str())) });
+                    let best = found.iter().find(|f| f.size < 1_600_000_000 && { let n = norm(&f.title); !words.is_empty() && words.iter().all(|w| n.split(' ').any(|x| x == w)) });
                     if let Some(best) = best {
                         if stop_cancelled_search(&state,&item).await { continue 'work; }
                         match start_torrent(&src, best).await {
