@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="@@FOND@@" />
+  <meta name="robots" content="noindex" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="apple-touch-icon" href="/logo.png" />
+  <title>@@NOM@@ : connexion</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; }
+    [hidden] { display: none !important; }
+    body { min-height: 100dvh; display: grid; place-items: center; padding: 24px 18px; background: @@FOND@@; color: #f4f6f7; font: 16px/1.5 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    main { width: 100%; max-width: 380px; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; font-weight: 750; font-size: 1.3rem; }
+    header img { width: 44px; height: 44px; border-radius: 11px; }
+    h1 { font-size: 1.55rem; line-height: 1.25; margin-bottom: 6px; }
+    p { color: #a3adb3; }
+    form { display: grid; gap: 14px; margin-top: 22px; }
+    label { display: grid; gap: 6px; font-size: .9rem; font-weight: 600; }
+    input { width: 100%; height: 48px; padding: 0 14px; border-radius: 10px; border: 1px solid #3a454b; background: @@CARTE@@; color: inherit; font: inherit; }
+    small { color: #a3adb3; font-weight: 400; }
+    button, .sso { display: grid; place-items: center; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-radius: 10px; background: @@ACCENT@@; color: @@SUR_ACCENT@@; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: progress; }
+    .sso.second { background: @@SURVOL@@; color: #f4f6f7; }
+    .or { display: flex; align-items: center; gap: 12px; margin: 18px 0; color: #a3adb3; font-size: .88rem; }
+    .or::before, .or::after { content: ""; flex: 1; height: 1px; background: #2b3439; }
+    #error { margin-top: 18px; padding: 12px 14px; border-radius: 10px; background: #3b1a1d; color: #ffc9cb; }
+    :focus-visible { outline: 2px solid @@ACCENT@@; outline-offset: 2px; }
+    @media (prefers-color-scheme: light) {
+      body { background: #fff; color: #14191c; } p, small, .or { color: #5a656c; }
+      input { background: #f6f8f8; border-color: #aab4b9; } .sso.second { background: #e4e8ea; color: #14191c; }
+      button, .sso { background: @@ACCENT_CLAIR@@; color: #fff; } .or::before, .or::after { background: #d5dbde; }
+      #error { background: #fde8e8; color: #8d1a1f; } :focus-visible { outline-color: @@ACCENT_CLAIR@@; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header><img src="/logo.png" alt="" /><span>@@NOM@@</span></header>
+    <h1 id="title">Connexion</h1>
+    <p id="intro">Chargement...</p>
+    <div id="error" role="alert" hidden></div>
+    <div id="ssoBox" style="margin-top:22px" hidden><a class="sso" id="sso" href="/api/auth/oidc/start"></a></div>
+    <div class="or" id="or" hidden>ou</div>
+    <form id="form" hidden>
+      <label>Nom d'utilisateur
+        <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required />
+      </label>
+      <label>Mot de passe
+        <input id="password" name="password" type="password" autocomplete="current-password" required />
+        <small id="hint" hidden>8 caractères au minimum.</small>
+      </label>
+      <label id="againBox" hidden>Répéter le mot de passe
+        <input id="again" type="password" autocomplete="new-password" />
+      </label>
+      <button id="submit">Se connecter</button>
+    </form>
+    <noscript><p>@@NOM@@ a besoin de JavaScript.</p></noscript>
+  </main>
+  <script>
+    const $ = id => document.getElementById(id);
+    const ERRORS = {
+      'sso-injoignable': "Le service de connexion ne répond pas. Réessaie dans un instant.",
+      'sso-expire': "La demande de connexion a expiré. Recommence.",
+      'sso-refuse': "La connexion a été refusée ou annulée.",
+      'sso-invalide': "La réponse du service de connexion n'est pas valide. Vérifie la configuration SSO.",
+      'sso-groupe': "Ton compte n'a pas accès à @@NOM@@. Demande à la personne qui gère le serveur.",
+      'sso-nom': "Ton compte SSO n'a pas de nom d'utilisateur utilisable ici.",
+      'sso-nom-pris': "Un autre compte @@NOM@@ porte déjà ce nom. Demande à la personne qui gère le serveur.",
+    };
+    let setup = false;
+    const showError = text => { $('error').textContent = text; $('error').hidden = !text; };
+    async function start() {
+      let s;
+      try { const r = await fetch('/api/auth/status', { cache: 'no-store' }); if (!r.ok) throw 0; s = await r.json(); }
+      catch { $('intro').textContent = "Le serveur ne répond pas. Vérifie qu'il est démarré, puis recharge la page."; return; }
+      if (s.connected) return location.replace('/');
+      setup = s.setup;
+      if (setup) {
+        $('title').textContent = 'Bienvenue';
+        $('intro').textContent = 'Crée le premier compte. Il pourra gérer la bibliothèque et ajouter les autres personnes.';
+        $('submit').textContent = 'Créer le compte administrateur';
+        $('hint').hidden = $('againBox').hidden = false;
+        $('again').required = true;
+        $('password').minLength = 8;
+        $('password').autocomplete = 'new-password';
+      } else $('intro').textContent = s.local ? 'Entre ton nom et ton mot de passe.' : 'Ce serveur utilise un service de connexion unique.';
+      $('form').hidden = !(setup || s.local);
+      if (s.sso) {
+        $('sso').textContent = 'Continuer avec ' + s.sso;
+        $('ssoBox').hidden = false;
+        $('or').hidden = $('form').hidden;
+        if (!$('form').hidden) $('sso').classList.add('second');
+      }
+      const code = new URLSearchParams(location.search).get('erreur');
+      if (code) { showError(ERRORS[code] || 'La connexion a échoué.'); history.replaceState(null, '', '/login'); }
+      if (!$('form').hidden) $('username').focus();
+    }
+    $('form').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      showError('');
+      if (setup && $('password').value !== $('again').value) return showError('Les deux mots de passe sont différents.');
+      $('submit').disabled = true;
+      try {
+        const r = await fetch(setup ? '/api/auth/setup' : '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: $('username').value, password: $('password').value }) });
+        if (r.ok) return location.replace('/');
+        showError((await r.json().catch(() => ({}))).error || 'La connexion a échoué.');
+      } catch { showError('Le serveur ne répond pas.'); }
+      $('submit').disabled = false;
+    });
+    start();
+  </script>
+</body>
+</html>

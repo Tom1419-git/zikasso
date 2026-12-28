@@ -1,0 +1,15 @@
+{
+  "nom": "Zikasso",
+  "slug": "zikasso",
+  "phrase": "Serveur de musique à héberger chez soi, avec Navidrome",
+  "couleurs": {
+    "fond": "#0e1322",
+    "cote": "#141a2e",
+    "carte": "#1b2239",
+    "relief": "#222b45",
+    "survol": "#2b3554",
+    "accent": "#ff7a5c",
+    "sur_accent": "#24100a",
+    "accent_clair": "#b83a1d"
+  }
+}

@@ -1,0 +1,7 @@
+/target
+/.env
+/data
+/music
+/downloads
+/podcasts
+__pycache__/

@@ -1,0 +1,48 @@
+{
+  "id": "/",
+  "name": "@@NOM@@",
+  "short_name": "@@NOM@@",
+  "start_url": "/#home",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "@@FOND@@",
+  "theme_color": "@@FOND@@",
+  "categories": [
+    "music",
+    "entertainment"
+  ],
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "lang": "fr",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "shortcuts": [
+    {
+      "name": "Rechercher",
+      "url": "/#search"
+    },
+    {
+      "name": "Bibliothèque",
+      "url": "/#library"
+    },
+    {
+      "name": "Hors ligne",
+      "url": "/#offline"
+    }
+  ]
+}
