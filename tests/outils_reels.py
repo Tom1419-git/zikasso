@@ -31,7 +31,7 @@ for name, access in tools.items():
     check(f"{name} : réglage enregistré", a.json("POST", SRC, {"service": name, "change": {**access, "enabled": True}})[0] == 200)
 f = a.json("GET", "/api/me")[1]["features"]
 check("Soulseek et torrents allumés", f["soulseek"] and f["torrents"], f)
-code, r = a.json("POST", "/api/torrents/search", {"query": "essai"})
+code, r = a.json("POST", "/api/sources/search", {"query": "essai"})
 check("recherche dans Prowlarr, sans indexeur", code == 200, (code, r))
 shown = str(a.json("GET", SRC)[1])
 check("aucun secret renvoyé", not any(v in shown for t in tools.values() for k, v in t.items() if k in ("key", "password")))

@@ -1,0 +1,232 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banniere-sombre.webp">
+  <img alt="Zikasso. Ton serveur de musique, chez toi, avec Navidrome." src="docs/images/banniere-clair.webp" width="100%">
+</picture>
+
+**[Read this in English](README.en.md)**
+
+[![Essais](https://github.com/Tom1419-git/zikasso/actions/workflows/essais.yml/badge.svg)](https://github.com/Tom1419-git/zikasso/actions/workflows/essais.yml)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-ff5d8f)](LICENSE)
+[![Docker Compose](https://img.shields.io/badge/Docker-Compose-3dd6c4)](compose.yml)
+
+</div>
+
+Zikasso transforme un dossier de musique en vrai service d'écoute, chez toi, pour toi et tes proches. Tu l'ouvres dans un navigateur, sur ordinateur ou téléphone, et chacun a son compte, ses playlists et ses statistiques.
+
+C'est pour toi si tu as une machine qui reste allumée (vieux PC, NAS, serveur) et l'envie de garder ta musique à la maison. [Navidrome](https://www.navidrome.org) range la bibliothèque en coulisses ; Zikasso s'occupe du reste.
+
+<img src="docs/images/accueil.webp" width="100%" alt="L'accueil de Zikasso sur ordinateur et le lecteur sur téléphone">
+
+<div align="center">
+
+**[Installer avec ton IA](#avec-ton-ia)** &nbsp;·&nbsp; **[Installer à la main](#à-la-main)** &nbsp;·&nbsp; **[Réglages](#réglages)** &nbsp;·&nbsp; **[En cas de panne](#en-cas-de-panne)**
+
+</div>
+
+## Ce que ça fait
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/lecture.webp" alt="Le lecteur en plein écran avec les paroles synchronisées">
+<h3>Écouter</h3>
+Mix personnel, file d'attente, fondu enchaîné, égaliseur, paroles qui défilent, minuteur, et passage de la lecture d'un appareil à l'autre.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/themes.webp" alt="L'accueil en thème clair et en thème Nord">
+<h3>À ton goût</h3>
+Neuf thèmes, des couleurs qui suivent la pochette, et des playlists avec leur propre image.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/premier-demarrage.webp" alt="La création du premier compte">
+<h3>À plusieurs</h3>
+Des comptes simples, créés dans l'appli, ou ton SSO : Authentik, Authelia, Keycloak ou un autre fournisseur OpenID Connect.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/sources.webp" alt="La page Sources, avec un test de connexion">
+<h3>Enrichir</h3>
+Envoi de fichiers, import de playlists et, si tu le veux, tes propres slskd, Prowlarr et qBittorrent. Tout cela est éteint au départ.
+</td>
+</tr>
+</table>
+
+## Installer
+
+Il te faut [Docker](https://docs.docker.com/engine/install/) avec Docker Compose 2.24 ou plus récent, et environ 3 Go de disque libre pendant la construction. Choisis ton chemin.
+
+### Avec ton IA
+
+Copie ce texte dans un assistant capable de lancer des commandes sur ta machine. Il te posera ses questions, te montrera son plan et attendra ton accord. Avec un simple assistant de discussion, il te donnera les commandes à lancer toi-même.
+
+```text
+Aide-moi à installer Zikasso, un serveur de musique : https://github.com/Tom1419-git/zikasso
+
+Avant tout, lis README.md, .env.example, compose.yml et le dossier docs/ de ce dépôt.
+Ne te fie pas à ta mémoire : si le dépôt dit autre chose que toi, c'est lui qui a raison.
+
+Pose-moi ensuite ces questions, une par une, en langage simple. Regarde d'abord
+toi-même ce que tu peux vérifier sans rien modifier.
+1. Sur quelle machine et quel système ? Docker et Docker Compose sont-ils installés ?
+2. Où installer Zikasso, et où sont mes musiques ? À quel utilisateur sont ces fichiers ?
+3. Le port 4534 est-il libre ?
+4. Est-ce que j'écoute seulement à la maison, ou aussi dehors ? Ai-je un nom de domaine
+   et un proxy HTTPS (Caddy, Nginx, Traefik...) ?
+5. Des comptes simples, ou un SSO (Authentik, Authelia, Keycloak...) ?
+6. Est-ce que slskd, Prowlarr, qBittorrent ou Navidrome tournent déjà ? Si oui, on garde
+   l'existant et on ne crée pas de doublon. Si non, est-ce que j'en veux ?
+7. Comment sauvegarder, et où ?
+
+Résume ensuite ton plan : dossiers, ports, réglages, commandes. Attends mon accord.
+
+Règles à suivre du début à la fin :
+- Ne modifie, n'arrête et ne supprime aucun service ni fichier existant sans mon accord.
+- Copie tout fichier de réglages avant de le changer.
+- N'ouvre aucun port sur Internet et ne touche ni au pare-feu ni au proxy sans me demander.
+- Ne me demande jamais d'écrire un mot de passe ou une clé dans cette conversation, et ne
+  les affiche pas. Dis-moi où les saisir : dans le fichier .env ou dans l'application.
+- Si quelque chose échoue, montre-moi l'erreur au lieu de contourner une protection.
+
+À la fin, vérifie : les conteneurs tournent, /healthz répond « ok », la page s'ouvre.
+Demande-moi de créer tout de suite le compte administrateur dans mon navigateur, puis de
+lire un titre. Termine en m'expliquant comment mettre à jour, sauvegarder, revenir en
+arrière et tout désinstaller.
+```
+
+### À la main
+
+**1. Récupérer Zikasso**
+
+```bash
+git clone https://github.com/Tom1419-git/zikasso.git
+cd zikasso
+cp .env.example .env
+```
+
+**2. Indiquer ta musique**
+
+Ouvre `.env` et remplis ces lignes. `id -u` et `id -g` donnent les deux numéros à mettre dans `PUID` et `PGID`.
+
+```bash
+MUSIC_DIR=/chemin/vers/ta/musique
+PUID=1000
+PGID=1000
+```
+
+Pas encore de musique ? Ne change rien : un dossier `music` vide sera créé ici.
+
+**3. Démarrer**
+
+```bash
+docker compose up -d
+```
+
+La première fois, Docker construit l'application : compte plusieurs minutes. Ensuite :
+
+```bash
+docker compose ps
+```
+
+`navidrome` et `zikasso` doivent être en marche, et `zikasso` afficher `healthy` après quelques instants.
+
+**4. Créer ton compte, tout de suite**
+
+Ouvre `http://localhost:4534`, ou `http://ADRESSE-DE-LA-MACHINE:4534` depuis un autre appareil. Zikasso te demande un nom et un mot de passe : ce premier compte est l'administrateur. Fais-le dès le démarrage, car la première personne qui ouvre la page peut le créer.
+
+Tes titres apparaissent au fur et à mesure de l'analyse du dossier. Les comptes de tes proches se créent dans **Admin**.
+
+> [!NOTE]
+> Zikasso ne supprime et ne modifie aucun de tes fichiers. Il ajoute seulement dans ta bibliothèque ce que toi et tes proches lui envoyez ou lui demandez.
+
+## Sur téléphone
+
+<img src="docs/images/telephone.webp" width="100%" alt="Quatre écrans sur téléphone : accueil, playlist, lecteur et recherche">
+
+Zikasso est une application web : rien à chercher dans un magasin d'applications. Une fois servi en HTTPS, ajoute-le à l'écran d'accueil depuis le menu de partage (iPhone) ou le menu du navigateur (Android). Le mode hors ligne demande aussi le HTTPS.
+
+## Réglages
+
+Tout se règle dans `.env`, puis `docker compose up -d` pour appliquer. Les plus utiles :
+
+| Réglage | À quoi il sert | Au départ |
+|---|---|---|
+| `MUSIC_DIR` | Dossier de tes musiques | `./music` |
+| `DATA_DIR` | Comptes, réglages, base de Navidrome | `./data` |
+| `APP_PORT` | Port sur ta machine | `4534` |
+| `APP_BIND` | `127.0.0.1` pour ne répondre qu'à cette machine | `0.0.0.0` |
+| `APP_PUBLIC_URL` | Adresse complète, obligatoire pour le SSO | vide |
+| `APP_EXTERNAL_METADATA` | Fiches et pochettes cherchées sur Internet | `true` |
+
+Pour aller plus loin :
+
+- [Nom de domaine et HTTPS](docs/https.md)
+- [Connexion SSO avec Authentik, Authelia ou Keycloak](docs/sso.md)
+- [slskd, Prowlarr et qBittorrent](docs/sources.md)
+- [Brancher ta propre source ou la reconnaissance de titres](docs/extensions.md)
+
+## Mettre à jour, sauvegarder, revenir en arrière
+
+**Sauvegarder.** Le dossier `data` et le fichier `.env` suffisent pour retrouver comptes, playlists et réglages. Ils contiennent des mots de passe : garde l'archive en lieu sûr. Ta musique se sauvegarde à part.
+
+```bash
+docker compose down
+sudo tar czf ../zikasso-sauvegarde.tar.gz .env data
+docker compose up -d
+```
+
+**Mettre à jour**, après une sauvegarde :
+
+```bash
+git rev-parse --short HEAD
+git pull
+docker compose up -d
+```
+
+Note le code affiché par la première commande : il désigne ta version actuelle.
+
+**Revenir en arrière**, en remplaçant `CODE` par celui que tu as noté :
+
+```bash
+docker compose down
+git checkout CODE
+sudo mv data data-abandonne
+sudo tar xzf ../zikasso-sauvegarde.tar.gz
+docker compose up -d
+```
+
+**Désinstaller.** `docker compose down --volumes` arrête et retire les conteneurs. Tes dossiers `data` et `music` restent là tant que tu ne les effaces pas.
+
+## En cas de panne
+
+Premier réflexe : `docker compose logs --tail 50 zikasso navidrome`.
+
+| Ce que tu vois | Ce qu'il faut faire |
+|---|---|
+| La page ne s'ouvre pas | `docker compose ps`. Si `zikasso` n'est pas là, son journal dit quel réglage corriger. |
+| « port is already allocated » | Un autre service utilise le port : change `APP_PORT` dans `.env`. |
+| La bibliothèque reste vide | Vérifie `MUSIC_DIR`, puis que `PUID` et `PGID` ont le droit de lire ce dossier. Relance l'analyse dans **Admin**. |
+| Un envoi de fichier échoue | `PUID` et `PGID` doivent aussi pouvoir écrire dans le dossier de musique. |
+| Mot de passe oublié | `docker compose exec zikasso serveur reset-password NOM` en donne un provisoire. |
+| `preparation` est arrêté | C'est normal : il prépare les dossiers, puis s'arrête. |
+
+## Sécurité et limites
+
+- Les mots de passe sont enregistrés sous forme d'empreinte Argon2. Les clés des outils ne sont ni affichées, ni renvoyées au navigateur.
+- Navidrome n'a aucun port ouvert. Les deux conteneurs tournent sans droits d'administrateur, avec un système de fichiers en lecture seule.
+- Zikasso installe son propre Navidrome. Si tu en as déjà un, il n'est pas touché, mais ses comptes et ses playlists ne sont pas repris.
+- L'envoi accepte MP3, FLAC et M4A.
+- Pour écouter hors de chez toi, passe par un proxy HTTPS ou un VPN. N'expose pas le port 4534 directement sur Internet.
+- Une faille à signaler ? Lis [SECURITY.md](SECURITY.md).
+
+**Vérifié automatiquement** à chaque changement, sur Linux 64 bits : installation neuve, comptes, envoi et lecture d'un titre, sauvegarde et restauration, SSO avec Keycloak, connexion à slskd, Prowlarr et qBittorrent.
+
+**Pas encore essayé :** Raspberry Pi et autres machines ARM, Docker sur Windows ou Mac, SSO avec Authentik et Authelia, AirPlay, et le prompt d'installation avec chaque assistant.
+
+## Licence et mentions
+
+Zikasso est sous [licence MIT](LICENSE) : tu peux l'utiliser, le modifier et le partager, en gardant la mention de licence. Les projets sur lesquels il s'appuie sont dans [CREDITS.md](CREDITS.md).
+
+Zikasso ne fournit aucune musique et n'est lié ni à Navidrome, ni aux services cités. Tu restes responsable de ce que tu ajoutes : respecte le droit d'auteur de ton pays. Les artistes, titres et pochettes des captures sont inventés.

@@ -48,6 +48,8 @@ for line in git("rev-list", "--objects", "--all").decode().splitlines():
             if kind in (b"tEXt", b"iTXt", b"zTXt", b"eXIf", b"tIME"):
                 found.add(f"métadonnées d'image dans {path} ({sha[:8]})")
             i += n + 12
+    if path.endswith(".webp") and any(k in data for k in (b"EXIF", b"XMP ")):
+        found.add(f"métadonnées d'image dans {path} ({sha[:8]})")
     if not SKIP.search(path):
         scan(f"{path} ({sha[:8]})", data.decode(errors="replace"))
 for c in git("log", "--all", "--format=%h%x00%ae%x00%ce%x00%B%x01").decode().split("\x01"):
