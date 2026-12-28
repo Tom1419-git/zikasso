@@ -67,6 +67,10 @@
     <div id="ssoBox" style="margin-top:22px" hidden><a class="sso" id="sso" href="/api/auth/oidc/start"></a></div>
     <div class="or" id="or" hidden>ou</div>
     <form id="form" hidden>
+      <label id="codeBox" hidden>Code d'installation
+        <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" placeholder="XXXX-XXXX-XXXX" />
+        <small>Il est affiché par <code>docker compose logs @@SLUG@@</code>.</small>
+      </label>
       <label>Nom d'utilisateur
         <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required />
       </label>
@@ -104,8 +108,8 @@
         $('title').textContent = 'Bienvenue';
         $('intro').textContent = 'Crée le premier compte. Il pourra gérer la bibliothèque et ajouter les autres personnes.';
         $('submit').textContent = 'Créer le compte administrateur';
-        $('hint').hidden = $('againBox').hidden = false;
-        $('again').required = true;
+        $('hint').hidden = $('againBox').hidden = $('codeBox').hidden = false;
+        $('again').required = $('code').required = true;
         $('password').minLength = 8;
         $('password').autocomplete = 'new-password';
       } else $('intro').textContent = s.local ? 'Entre ton nom et ton mot de passe.' : 'Ce serveur utilise un service de connexion unique.';
@@ -118,7 +122,7 @@
       }
       const code = new URLSearchParams(location.search).get('erreur');
       if (code) { showError(ERRORS[code] || 'La connexion a échoué.'); history.replaceState(null, '', '/login'); }
-      if (!$('form').hidden) $('username').focus();
+      if (!$('form').hidden) $(setup ? 'code' : 'username').focus();
     }
     $('form').addEventListener('submit', async ev => {
       ev.preventDefault();
@@ -127,7 +131,7 @@
       $('submit').disabled = true;
       try {
         const r = await fetch(setup ? '/api/auth/setup' : '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: $('username').value, password: $('password').value }) });
+          body: JSON.stringify({ username: $('username').value, password: $('password').value, ...(setup ? { code: $('code').value } : {}) }) });
         if (r.ok) return location.replace('/');
         showError((await r.json().catch(() => ({}))).error || 'La connexion a échoué.');
       } catch { showError('Le serveur ne répond pas.'); }

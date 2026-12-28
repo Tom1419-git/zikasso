@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Essai complet sur une installation NEUVE (elle doit être vide, elle sera modifiée).
 
-    python3 tests/e2e.py http://127.0.0.1:4534
+    CODE=XXXX-XXXX-XXXX python3 tests/e2e.py http://127.0.0.1:4534
+
+CODE est le code d'installation affiché dans le journal du serveur.
 """
-import sys, time, urllib.parse
+import os, sys, time, urllib.parse
 import client
 from client import Client, check
 from son import flac
 
 BASE = sys.argv[1]
 PASS = "mot de passe de test"
+CODE = os.environ["CODE"]
 
 
 def wait(label, job, seconds=60):
@@ -37,11 +40,14 @@ check("installation neuve, compte à créer", s["setup"] and not s["connected"],
 for path in ["/api/me", "/api/songs", "/api/playlists", "/api/stream/x", "/api/admin/accounts", "/api/queue"]:
     check(f"refusé sans connexion : {path}", nobody.raw("GET", path)[0] == 401)
 check("en-tête d'identité forgé ignoré", nobody.raw("GET", "/api/me", None, {"Remote-User": "app-service", "Remote-Groups": "app-admin"})[0] == 401)
-check("mot de passe trop court refusé", nobody.json("POST", "/api/auth/setup", {"username": "alice", "password": "court"})[0] == 400)
-check("nom réservé refusé", nobody.json("POST", "/api/auth/setup", {"username": "app-service", "password": PASS})[0] == 409)
-code, r = admin.json("POST", "/api/auth/setup", {"username": "Alice", "password": PASS})
+first = {"username": "eve", "password": PASS}
+check("premier compte refusé sans le code du journal", nobody.json("POST", "/api/auth/setup", first)[0] == 403)
+check("premier compte refusé avec un faux code", nobody.json("POST", "/api/auth/setup", {**first, "code": "AAAA-AAAA-AAAA"})[0] == 403)
+check("mot de passe trop court refusé", nobody.json("POST", "/api/auth/setup", {"username": "alice", "password": "court", "code": CODE})[0] == 400)
+check("nom réservé refusé", nobody.json("POST", "/api/auth/setup", {"username": "app-service", "password": PASS, "code": CODE})[0] == 409)
+code, r = admin.json("POST", "/api/auth/setup", {"username": "Alice", "password": PASS, "code": CODE.lower()})
 check("création du premier compte", code == 200, r)
-check("deuxième installation refusée", nobody.json("POST", "/api/auth/setup", {"username": "eve", "password": PASS})[0] == 409)
+check("deuxième installation refusée", nobody.json("POST", "/api/auth/setup", {**first, "code": CODE})[0] == 409)
 code, me = admin.json("GET", "/api/me")
 check("administrateur connecté", code == 200 and me["username"] == "alice" and me["isAdmin"], me)
 check("téléchargements et podcasts éteints par défaut", not me["features"]["downloads"] and not me["features"]["podcasts"], me)

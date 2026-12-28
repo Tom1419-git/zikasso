@@ -104,7 +104,7 @@ for _ in range(60):
     except OSError: pass
     time.sleep(0.5)
 pw = "mot de passe de test"
-a.json("POST", "/api/auth/setup", {"username": "alice", "password": pw}); a.json("POST", "/api/admin/accounts", {"username": "bob", "password": pw}); m.json("POST", "/api/auth/login", {"username": "bob", "password": pw})
+a.json("POST", "/api/auth/setup", {"username": "alice", "password": pw, "code": os.environ["CODE"]}); a.json("POST", "/api/admin/accounts", {"username": "bob", "password": pw}); m.json("POST", "/api/auth/login", {"username": "bob", "password": pw})
 SRC = "/api/admin/sources"
 check("page Sources refusée aux membres", all(m.json(*x)[0] == 403 for x in [("GET", SRC), ("POST", SRC, {}), ("POST", SRC + "/test", {"service": "slskd", "change": {}})]))
 check("tout est éteint au départ", not any(a.json("GET", "/api/me")[1]["features"][k] for k in ("downloads", "soulseek", "torrents", "podcasts")))

@@ -4443,6 +4443,11 @@ async fn main() {
         Err(e) => { eprintln!("Écoute impossible sur {} : {e}", cfg.listen); std::process::exit(2); }
     };
     println!("{} {} écoute sur {}", env!("APP_NAME"), env!("CARGO_PKG_VERSION"), cfg.listen);
+    if cfg.local_login {
+        if let Some(code) = auth.setup_code().await {
+            println!("\n    Premier démarrage : ouvre la page et crée le compte administrateur.\n    First start: open the page and create the administrator account.\n\n    Code d'installation / Setup code : {code}\n");
+        }
+    }
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(shutdown_signal()).await.unwrap();
 }

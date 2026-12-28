@@ -85,14 +85,17 @@ Résume ensuite ton plan : dossiers, ports, réglages, commandes. Attends mon ac
 Règles à suivre du début à la fin :
 - Ne modifie, n'arrête et ne supprime aucun service ni fichier existant sans mon accord.
 - Copie tout fichier de réglages avant de le changer.
+- Si la machine est un serveur loué ou un réseau partagé, mets APP_BIND=127.0.0.1 avant le
+  premier démarrage.
 - N'ouvre aucun port sur Internet et ne touche ni au pare-feu ni au proxy sans me demander.
 - Ne me demande jamais d'écrire un mot de passe ou une clé dans cette conversation, et ne
   les affiche pas. Dis-moi où les saisir : dans le fichier .env ou dans l'application.
 - Si quelque chose échoue, montre-moi l'erreur au lieu de contourner une protection.
 
 À la fin, vérifie : les conteneurs tournent, /healthz répond « ok », la page s'ouvre.
-Demande-moi de créer tout de suite le compte administrateur dans mon navigateur, puis de
-lire un titre. Termine en m'expliquant comment mettre à jour, sauvegarder, revenir en
+Demande-moi d'afficher moi-même le code d'installation avec « docker compose logs zikasso »,
+sans le recopier ici, puis de créer le compte administrateur dans mon navigateur et de lire
+un titre. Termine en m'expliquant comment mettre à jour, sauvegarder, revenir en
 arrière et tout désinstaller.
 ```
 
@@ -132,11 +135,20 @@ docker compose ps
 
 `navidrome` et `zikasso` doivent être en marche, et `zikasso` afficher `healthy` après quelques instants.
 
-**4. Créer ton compte, tout de suite**
+**4. Créer ton compte**
 
-Ouvre `http://localhost:4534`, ou `http://ADRESSE-DE-LA-MACHINE:4534` depuis un autre appareil. Zikasso te demande un nom et un mot de passe : ce premier compte est l'administrateur. Fais-le dès le démarrage, car la première personne qui ouvre la page peut le créer.
+Affiche le code d'installation, à usage unique :
+
+```bash
+docker compose logs zikasso
+```
+
+Ouvre `http://localhost:4534`, ou `http://ADRESSE-DE-LA-MACHINE:4534` depuis un autre appareil. Entre ce code, un nom et un mot de passe : ce premier compte est l'administrateur. Sans le code, personne ne peut le créer à ta place.
 
 Tes titres apparaissent au fur et à mesure de l'analyse du dossier. Les comptes de tes proches se créent dans **Admin**.
+
+> [!WARNING]
+> Au départ, Zikasso répond à tout le réseau, pour que ton téléphone puisse l'ouvrir. Sur un serveur loué ou un réseau partagé, mets `APP_BIND=127.0.0.1` dans `.env` avant de démarrer, puis passe par un [proxy HTTPS](docs/https.md). Un pare-feu comme ufw ne bloque pas toujours les ports ouverts par Docker.
 
 > [!NOTE]
 > Zikasso ne supprime et ne modifie aucun de tes fichiers. Il ajoute seulement dans ta bibliothèque ce que toi et tes proches lui envoyez ou lui demandez.
@@ -221,9 +233,13 @@ Premier réflexe : `docker compose logs --tail 50 zikasso navidrome`.
 - Pour écouter hors de chez toi, passe par un proxy HTTPS ou un VPN. N'expose pas le port 4534 directement sur Internet.
 - Une faille à signaler ? Lis [SECURITY.md](SECURITY.md).
 
-**Vérifié automatiquement** à chaque changement, sur Linux 64 bits : installation neuve, comptes, envoi et lecture d'un titre, sauvegarde et restauration, SSO avec Keycloak, connexion à slskd, Prowlarr et qBittorrent.
+## Ce qui est éprouvé, ce qui reste à essayer
 
-**Pas encore essayé :** Raspberry Pi et autres machines ARM, Docker sur Windows ou Mac, SSO avec Authentik et Authelia, AirPlay, et le prompt d'installation avec chaque assistant.
+**Au quotidien.** Zikasso vient d'une application personnelle utilisée chaque jour, à plusieurs, sur ordinateur et téléphone. La lecture, le fondu, l'égaliseur, les paroles, les playlists, les imports et le mode hors ligne en sont repris.
+
+**Écrit pour cette version.** Les comptes, le SSO intégré, la page Sources, les favoris et l'installation Docker sont nouveaux. Ils sont testés automatiquement à chaque changement, sur Linux 64 bits : installation neuve, comptes, envoi et lecture d'un titre, favoris, sauvegarde et restauration, SSO avec un vrai Keycloak, connexion aux vrais slskd, Prowlarr et qBittorrent. La recherche et l'import depuis ces trois outils sont testés avec des services simulés.
+
+**Reste à essayer.** Raspberry Pi et autres machines ARM, Docker sur Windows ou Mac, SSO avec Authentik et Authelia. Ton retour est le bienvenu.
 
 ## Licence et mentions
 

@@ -88,6 +88,8 @@ Then summarise your plan: folders, ports, settings, commands. Wait for my approv
 Rules to follow from start to finish:
 - Do not change, stop or delete any existing service or file without my approval.
 - Copy any configuration file before changing it.
+- If the machine is a rented server or on a shared network, set APP_BIND=127.0.0.1 before the
+  first start.
 - Do not open any port to the Internet, and do not touch the firewall or the proxy, without
   asking me.
 - Never ask me to write a password or a key in this conversation, and never display one.
@@ -95,8 +97,9 @@ Rules to follow from start to finish:
 - If something fails, show me the error instead of working around a protection.
 
 At the end, check that the containers are running, that /healthz answers "ok" and that the
-page opens. Ask me to create the administrator account in my browser right away, then to
-play a track. Finish by explaining how to update, back up, roll back and uninstall.
+page opens. Ask me to display the setup code myself with "docker compose logs zikasso",
+without copying it here, then to create the administrator account in my browser and play a
+track. Finish by explaining how to update, back up, roll back and uninstall.
 ```
 
 ### By hand
@@ -135,11 +138,20 @@ docker compose ps
 
 `navidrome` and `zikasso` must be running, and `zikasso` must show `healthy` after a few moments.
 
-**4. Create your account right away**
+**4. Create your account**
 
-Open `http://localhost:4534`, or `http://MACHINE-ADDRESS:4534` from another device. Zikasso asks for a name and a password: this first account is the administrator. Do it as soon as it starts, because the first person to open the page can create it.
+Show the one-time setup code:
+
+```bash
+docker compose logs zikasso
+```
+
+Open `http://localhost:4534`, or `http://MACHINE-ADDRESS:4534` from another device. Enter that code, a name and a password: this first account is the administrator. Without the code, nobody can create it before you.
 
 Your tracks appear as the folder is scanned. Create accounts for other people in **Admin**.
+
+> [!WARNING]
+> By default, Zikasso answers the whole network so that your phone can open it. On a rented server or a shared network, set `APP_BIND=127.0.0.1` in `.env` before starting, then use an [HTTPS proxy](docs/en/https.md). A firewall such as ufw does not always block ports opened by Docker.
 
 > [!NOTE]
 > Zikasso never deletes or changes your files. It only adds to your library what you and the people close to you upload or request.
@@ -224,9 +236,13 @@ Start with `docker compose logs --tail 50 zikasso navidrome`.
 - To listen away from home, use an HTTPS proxy or a VPN. Do not expose port 4534 directly to the Internet.
 - Found a vulnerability? Read [SECURITY.md](SECURITY.md).
 
-**Checked automatically** on every change, on 64-bit Linux: fresh install, accounts, uploading and playing a track, backup and restore, SSO with Keycloak, connection to slskd, Prowlarr and qBittorrent.
+## What is proven, what is left to try
 
-**Not tried yet:** Raspberry Pi and other ARM machines, Docker on Windows or Mac, SSO with Authentik and Authelia, AirPlay, and the installation prompt with every assistant.
+**Every day.** Zikasso comes from a personal application used daily by several people, on computers and phones. Playback, crossfade, equaliser, lyrics, playlists, imports and offline mode come from it.
+
+**Written for this version.** Accounts, built-in SSO, the Sources page, favourites and the Docker installation are new. They are tested automatically on every change, on 64-bit Linux: fresh install, accounts, uploading and playing a track, favourites, backup and restore, SSO with a real Keycloak, connection to the real slskd, Prowlarr and qBittorrent. Searching and importing from those three tools is tested with simulated services.
+
+**Left to try.** Raspberry Pi and other ARM machines, Docker on Windows or Mac, SSO with Authentik and Authelia. Your feedback is welcome.
 
 ## Licence and credits
 

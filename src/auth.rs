@@ -57,6 +57,8 @@ pub struct Auth {
     failures: Mutex<HashMap<String, (u32, u64)>>,
     pending: Mutex<HashMap<String, Pending>>,
     hashing: Semaphore,
+    /// Code d'installation, à usage unique, gardé en mémoire seulement.
+    setup_code: Mutex<Option<String>>,
 }
 
 type ApiError = (StatusCode, Json<Value>);
@@ -64,6 +66,13 @@ type ApiResult = Result<Response, ApiError>;
 fn err(code: StatusCode, msg: &str) -> ApiError { (code, Json(json!({ "error": msg }))) }
 fn io_err<E>(_: E) -> ApiError { err(StatusCode::INTERNAL_SERVER_ERROR, "Enregistrement impossible sur le serveur.") }
 fn ok() -> Response { Json(json!({ "ok": true })).into_response() }
+
+/// Douze signes faciles à recopier, sans 0, O, 1 ni I : 60 bits.
+fn new_setup_code() -> String {
+    const SIGNS: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    rand::random::<[u8; 12]>().chunks(4).map(|c| c.iter().map(|b| SIGNS[usize::from(b % 32)] as char).collect::<String>()).collect::<Vec<_>>().join("-")
+}
+fn plain_code(s: &str) -> String { s.chars().filter(char::is_ascii_alphanumeric).take(64).collect::<String>().to_uppercase() }
 
 fn token() -> String { URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()) }
 fn digest(s: &str) -> String { Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect() }
@@ -93,6 +102,13 @@ fn check_password(p: &str) -> Result<(), ApiError> {
 }
 
 impl Auth {
+    /// Sans aucun compte : un nouveau code à afficher dans le journal.
+    pub async fn setup_code(&self) -> Option<String> {
+        if !self.lock_users().await.0.is_empty() { return None; }
+        let code = new_setup_code();
+        *self.setup_code.lock().await = Some(code.clone());
+        Some(code)
+    }
     pub fn open(cfg: &Config) -> std::io::Result<Self> {
         let a = Self::build(cfg.data_dir.join("users.json"), cfg.data_dir.join("sessions.json"), cfg);
         let users = read_file(&a.users_path)?;
@@ -106,7 +122,7 @@ impl Auth {
         Self {
             users_path, sessions_path, service_user: cfg.nav_service_user.to_lowercase(), session_secs: cfg.session_days * 86400,
             users: Default::default(), sessions: Default::default(), failures: Default::default(), pending: Default::default(),
-            hashing: Semaphore::new(2),
+            hashing: Semaphore::new(2), setup_code: Default::default(),
         }
     }
     #[cfg(test)]
@@ -263,6 +279,9 @@ pub fn routes() -> Router<AppState> {
 #[derive(Deserialize)]
 struct Credentials { username: String, password: String }
 
+#[derive(Deserialize)]
+struct FirstAccount { username: String, password: String, #[serde(default)] code: String }
+
 async fn status(State(st): State<AppState>, headers: HeaderMap) -> Json<Value> {
     let empty = st.auth.lock_users().await.0.is_empty();
     Json(json!({
@@ -272,8 +291,17 @@ async fn status(State(st): State<AppState>, headers: HeaderMap) -> Json<Value> {
 }
 
 /// Premier démarrage : crée l'administrateur, seulement tant qu'aucun compte n'existe.
-async fn setup(State(st): State<AppState>, headers: HeaderMap, Json(c): Json<Credentials>) -> ApiResult {
+/// Le code du journal prouve que la personne a bien accès au serveur.
+async fn setup(State(st): State<AppState>, ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(c): Json<FirstAccount>) -> ApiResult {
     if !st.cfg.local_login { return Err(err(StatusCode::FORBIDDEN, "La connexion par mot de passe est désactivée.")); }
+    if !st.auth.lock_users().await.0.is_empty() { return Err(err(StatusCode::CONFLICT, "Le serveur est déjà installé : connecte-toi.")); }
+    let key = format!("installation|{}", peer.ip());
+    if st.auth.throttled(&key).await { return Err(err(StatusCode::TOO_MANY_REQUESTS, "Trop d'essais. Réessaie dans 15 minutes.")); }
+    let good = st.auth.setup_code.lock().await.as_deref().is_some_and(|k| digest(&plain_code(k)) == digest(&plain_code(&c.code)));
+    if !good {
+        st.auth.failed(key).await;
+        return Err(err(StatusCode::FORBIDDEN, "Code d'installation incorrect. Il est affiché dans le journal du serveur."));
+    }
     let name = st.auth.free_name(&c.username)?;
     check_password(&c.password)?;
     {
@@ -281,6 +309,7 @@ async fn setup(State(st): State<AppState>, headers: HeaderMap, Json(c): Json<Cre
         if !g.0.is_empty() { return Err(err(StatusCode::CONFLICT, "Le serveur est déjà installé : connecte-toi.")); }
         let hash = hash_password(&c.password)?;
         st.auth.save_users(&mut g, BTreeMap::from([(name.clone(), User { hash: Some(hash), admin: true, sso: None, created: now_secs() })]))?;
+        *st.auth.setup_code.lock().await = None;
     }
     let t = st.auth.open_session(&name).await?;
     Ok(with_cookie(ok(), set_cookie(COOKIE, &t, st.auth.session_secs, is_https(&headers))))
@@ -614,6 +643,12 @@ mod tests {
         verify_id_token(jwt, &jsonwebtoken::jwk::JwkSet { keys: vec![] }, &oidc(), "https://id.example.org", "n")
     }
 
+    #[test]
+    fn setup_codes_are_random_and_tolerate_how_they_are_typed() {
+        let (a, b) = (new_setup_code(), new_setup_code());
+        assert!(a != b && a.len() == 14 && plain_code(&a).len() == 12);
+        assert_eq!(plain_code(&format!(" {} ", a.to_lowercase().replace('-', " "))), plain_code(&a));
+    }
     #[test]
     fn id_token_is_checked_on_every_field() {
         assert!(verify(&sign(&good_claims(), "secret-de-test")).is_ok());

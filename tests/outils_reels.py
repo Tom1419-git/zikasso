@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Connexion aux vrais slskd, Prowlarr et qBittorrent du profil « sources ».
 
-Lit les accès dans l'environnement : SLSKD_API_KEY, PROWLARR_KEY, QBIT_PASSWORD.
+Lit les accès dans l'environnement : CODE (code d'installation), SLSKD_API_KEY, PROWLARR_KEY, QBIT_PASSWORD.
 Aucun téléchargement n'est lancé.
 
     python3 tests/outils_reels.py http://127.0.0.1:4534
@@ -12,7 +12,7 @@ from client import Client, check
 
 SRC = "/api/admin/sources"
 a = Client(sys.argv[1])
-check("compte administrateur", a.json("POST", "/api/auth/setup", {"username": "alice", "password": "mot de passe de test"})[0] == 200)
+check("compte administrateur", a.json("POST", "/api/auth/setup", {"username": "alice", "password": "mot de passe de test", "code": os.environ["CODE"]})[0] == 200)
 tools = {
     "slskd": {"url": "http://slskd:5030", "key": os.environ["SLSKD_API_KEY"]},
     "prowlarr": {"url": "http://prowlarr:9696", "key": os.environ["PROWLARR_KEY"]},

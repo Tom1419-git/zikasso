@@ -1,0 +1,10 @@
+# Essai de la recherche et de l'import, avec de faux slskd, Prowlarr et qBittorrent.
+services:
+  essai:
+    profiles: [essai]
+    image: python:3.14-alpine
+    user: "1000:1000"
+    network_mode: service:zikasso
+    volumes: ["./tests:/tests:ro", "./downloads:/downloads"]
+    environment: { PYTHONDONTWRITEBYTECODE: "1", CODE: "${CODE:-}" }
+    command: [python3, /tests/sources.py, "http://127.0.0.1:4534", /downloads]
