@@ -963,7 +963,7 @@
 
     // Chaque changement de page a un numéro : une réponse lente d'une page quittée est ignorée.
     let viewSerial = 0;
-    const TAB_OF = { albums:'library', tracks:'library', playlist:'library', album:'library', localartist:'library', shared:'library', podcasts:'library', offline:'library', import:'library', artist:'search', profile:'settings', admin:'settings' };
+    const TAB_OF = { albums:'library', tracks:'library', playlist:'library', album:'library', localartist:'library', recap:'settings', shared:'library', podcasts:'library', offline:'library', import:'library', artist:'search', profile:'settings', admin:'settings' };
     function pushRoute(hash, routeState, skipPush) {
       const serial = ++viewSerial;
       if (skipPush) history.replaceState(routeState, '', '#' + hash);
@@ -997,6 +997,7 @@
       else if (st.view === 'artist' && st.id) openArtist(st.id, true);
       else if (st.view === 'localartist' && st.name) openLocalArtist(st.name, true);
       else if (st.view === 'shared' && st.id) openShared(st.id, true);
+      else if (st.view === 'recap' && st.id) openRecap(st.id, true);
       else nav(st.view || 'home', true);
     }
     window.addEventListener('popstate', (e) => restore(e.state));
@@ -1029,12 +1030,14 @@
       if (wanted) {
         sessionStorage.removeItem('app_suite');
         openShared(wanted, true);
-      } else if (state.authenticated && ['playlist','album','artist','localartist','shared'].includes(history.state?.view)) {
+      } else if (state.authenticated && ['playlist','album','artist','localartist','shared','recap'].includes(history.state?.view)) {
         restore(history.state);
       } else if (rawHash.startsWith('bibliotheque/')) {
         openLocalArtist(decodeURIComponent(rawHash.slice(13)), true);
       } else if (rawHash.startsWith('playlist/')) {
         openPlaylist(decodeURIComponent(rawHash.slice(9)), true);
+      } else if (/^annee\/\d{4}$/.test(rawHash)) {
+        openRecap(rawHash.slice(6), true);
       } else if (rawHash.startsWith('partage/')) {
         openShared(decodeURIComponent(rawHash.slice(8)), true);
       } else if (rawHash.startsWith('artist/')) {
@@ -1532,6 +1535,7 @@
             <div class="stat-card"><div class="stat-label">Temps d'écoute</div><div class="stat-val">${mins < 120 ? mins + ' min' : Math.round(mins / 60) + ' h'}</div></div>
             <div class="stat-card"><div class="stat-label">Favoris</div><div class="stat-val">${state.favs.size}</div></div>
           </div>
+          ${recapButton(recapSeason() || new Date().getFullYear())}
           ${top.length ? `<h2>Titres les plus écoutés</h2><div class="panelbox">${top.map((t, i) => { const at = t.label.indexOf(' — '), a = at < 0 ? '' : t.label.slice(0, at), n = at < 0 ? t.label : t.label.slice(at + 3); return song(find(a, n), n, a, plural(t.count, 'écoute'), i + 1); }).join('')}</div>
           <h2>Écoutés récemment</h2><div class="panelbox">${(p.recent || []).slice(0, 10).map(x => song(find(x.artist, x.title), x.title, x.artist, '')).join('')}</div>`
           : empty('music', 'Tes écoutes apparaîtront ici', 'Lance quelques titres pour voir tes préférés.', `<button class="btn btn-primary" onclick="playPersonalMix()">Lancer un mix</button>`)}`;
@@ -2648,6 +2652,7 @@
         const details = item.bitDepth && item.samplingRate ? ` · ${item.bitDepth}-bit / ${(item.samplingRate/1000).toFixed(1)} kHz` : '';
         qb.textContent = item.type === 'podcast' ? 'Podcast' : (lossless ? `${hires ? 'Hi-Res' : 'Lossless'}${details}` : (ext ? ext.toUpperCase() : 'Audio'));
       }
+      flushHeard(item);
       onTrackChanged();
       updatePlayQueuePill();
       updateFadePill();
@@ -2801,6 +2806,7 @@
       });
       el.addEventListener('timeupdate', () => {
         if (el !== audio) return;
+        hear(audio.currentTime);
         tickLyrics();
         const curStr = fmt(audio.currentTime);
         const durStr = fmt(audio.duration);

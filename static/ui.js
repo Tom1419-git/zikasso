@@ -150,7 +150,7 @@ function renderHome(banner) {
   const hero = full
     ? `<button class="hero" onclick="playPersonalMix()">${FACETS}<span><b>Mix pour toi</b><small>Tes écoutes et tes derniers ajouts, mélangés à chaque lancement.</small><em>${ic('play', 'f')} Écouter</em></span>${fan.length === 3 ? `<span class="fan">${fan.map(x => `<img src="${esc(x)}" alt="" />`).join('')}</span>` : ''}</button>`
     : `<button class="hero" onclick="state.importMode='upload';nav('import')">${FACETS}<span><b>Pose ton premier disque</b><small>Envoie des fichiers depuis cet appareil${state.isAdmin ? ', ou copie-les dans le dossier de musique du serveur' : ''}.</small><em>${ic('plus')} Ajouter de la musique</em></span></button>`;
-  return `<h1>${hello}${state.user ? ', ' + esc(state.user) : ''}</h1>${banner}${hero}
+  return `<h1>${hello}${state.user ? ', ' + esc(state.user) : ''}</h1>${banner}${hero}${recapSeason() && full ? recapButton(recapSeason()) : ''}
     ${tiles.length ? `<div class="tiles">${tiles.join('')}</div>` : ''}
     <h2><span>Tes playlists</span><button class="btn btn-ghost btn-sm" onclick="openPlaylistModal(null)">${ic('plus')} Créer</button></h2>
     ${state.playlists.length ? `<div class="shelf">${state.playlists.map(plCard).join('')}</div>` : empty('queue', 'Aucune playlist pour l\'instant', 'Rassemble des titres, ou reprends une playlist Spotify ou Apple Music.', `<button class="btn btn-ghost btn-sm" onclick="nav('import')">Importer une playlist</button>`, true)}
@@ -344,6 +344,48 @@ async function toggleFav(id) {
   if (p) { p.songCount = state.favs.size; refreshLibrary(); }
   if (state.view === 'playlist' && state.currentPlaylistObj?.favorites) openPlaylist(state.currentPlaylistObj.id, true);
 }
+/* ---------- Ton année : visible par la seule personne connectée ---------- */
+// Secondes réellement entendues du titre en cours, envoyées quand il se termine ou change.
+const ear = { item: null, sec: 0, at: 0 };
+function hear(t) { const d = t - ear.at; ear.at = t; if (ear.item && d > 0 && d < 2) ear.sec += d; }
+function flushHeard(next) {
+  const { item, sec } = ear;
+  Object.assign(ear, { item: next || null, sec: 0, at: 0 });
+  if (!item?.id || item.type === 'podcast' || item.offline || sec < 1 || !state.authenticated) return;
+  fetch('/api/heard', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: item.id, title: item.title || '', artist: item.artist || '', duration: Math.round(item.duration || 0), seconds: Math.round(sec), offset: -new Date().getTimezoneOffset() }) }).catch(() => {});
+}
+addEventListener('pagehide', () => flushHeard(ear.item));
+const recapSeason = () => { const d = new Date(), m = d.getMonth(); return m === 11 ? d.getFullYear() : m === 0 ? d.getFullYear() - 1 : 0; };
+const listenTime = s => s < 7200 ? plural(Math.round(s / 60), 'minute') : plural(Math.round(s / 3600), 'heure');
+const recapButton = year => `<button class="recap-link" onclick="openRecap(${year})">${FACETS}<b>Ton année ${year}</b><small>Tes artistes, tes titres et tes heures d'écoute.</small></button>`;
+async function openRecap(year, skipPush) {
+  state.view = 'recap';
+  const serial = pushRoute('annee/' + year, { view: 'recap', id: year }, skipPush);
+  const d = await loadPage(serial, '', '/api/recap?year=' + encodeURIComponent(year));
+  if (!d) return;
+  const el = document.getElementById('mainView'), num = n => n.toLocaleString('fr-FR');
+  const pick = d.years.length > 1 ? `<div class="chips">${d.years.map(y => `<button class="chip ${y === d.year ? 'on' : ''}" onclick="openRecap(${jsArg(y)})">${esc(y)}</button>`).join('')}</div>` : '';
+  if (d.plays < 5) { el.innerHTML = `<h1>Ton année ${esc(d.year)}</h1>${pick}${empty('disc', 'Ton année commence', 'Écoute quelques titres : tes artistes, tes heures et tes mois préférés apparaîtront ici.', '<button class="btn btn-primary" onclick="playPersonalMix()">Lancer un mix</button>')}`; return; }
+  state.recapSongs = d.songs;
+  const t = d.tracks[0], a = d.artists[0], big = Math.max(...d.months), best = d.months.indexOf(big), hour = d.hours.indexOf(Math.max(...d.hours));
+  const name = (i, style) => new Date(2024, i, 1).toLocaleDateString('fr-FR', { month: style });
+  const mood = hour < 6 ? 'Plutôt de la nuit' : hour < 12 ? 'Plutôt du matin' : hour < 18 ? 'Plutôt de l\'après-midi' : 'Plutôt du soir';
+  const rank = (i, img, x, y, n) => `<li><span class="rank">${i + 1}</span><img src="${artUrl(img)}" alt="" loading="lazy" /><div><b>${esc(x)}</b>${y ? `<small>${esc(y)}</small>` : ''}</div><span class="n">${n}</span></li>`;
+  el.innerHTML = `<div class="head"><h1>Ton année ${esc(d.year)}</h1>${d.songs.length ? `<div><button class="btn btn-primary" onclick="playSongList(state.recapSongs, 0)">${ic('play', 'f')} Écouter ton année</button></div>` : ''}</div>${pick}
+    <div class="recap">
+      <section class="rc rc-time">${FACETS}<strong>${num(d.seconds < 7200 ? Math.round(d.seconds / 60) : Math.round(d.seconds / 3600))}</strong><b>${d.seconds < 7200 ? 'minutes' : 'heures'} de musique</b><p>${plural(d.days, 'jour')} avec du son, ${plural(d.track_count, 'titre')} et ${plural(d.artist_count, 'artiste')}.</p></section>
+      <section class="rc rc-artist"><img src="${artUrl(a.cover)}" alt="" /><div><small>Ton artiste</small><h2>${esc(a.name)}</h2><p>${listenTime(a.seconds)} en sa compagnie</p></div></section>
+      <section class="rc rc-song"><img src="${artUrl(t.id)}" alt="" /><div><small>Ton titre</small><h2>${esc(t.title)}</h2><p>${esc(t.artist)} · ${plural(t.plays, 'écoute')}</p></div></section>
+      <section class="rc rc-hour"><small>Ton heure</small><h2>${hour} h</h2><p>${mood}</p></section>
+      <section class="rc rc-list"><h3>Tes titres</h3><ol>${d.tracks.map((x, i) => rank(i, x.id, x.title, x.artist, plural(x.plays, 'écoute'))).join('')}</ol></section>
+      <section class="rc rc-list"><h3>Tes artistes</h3><ol>${d.artists.map((x, i) => rank(i, x.cover, x.name, '', listenTime(x.seconds))).join('')}</ol></section>
+      <section class="rc rc-months"><h3>Mois par mois</h3><p>Le plus musical : ${name(best, 'long')}, avec ${listenTime(big)}.</p>
+        <ul class="bars">${d.months.map((s, i) => `<li tabindex="0" class="${i === best ? 'best' : ''}" aria-label="${name(i, 'long')} : ${listenTime(s)}"><span class="tip">${listenTime(s)}</span><i style="height:${s ? Math.max(3, s / big * 100) : 0}%"></i><em>${name(i, 'narrow')}</em></li>`).join('')}</ul></section>
+      ${d.genres.length ? `<section class="rc rc-genres"><h3>Tes genres</h3>${d.genres.map((g, i) => `<b style="font-size:${[2.5, 1.9, 1.5, 1.2][i]}rem">${esc(g.name)}</b>`).join('')}</section>` : ''}
+    </div><p class="quiet" style="margin-top:16px">Cette page n'est visible que par toi. Seul le temps vraiment écouté compte.</p>`;
+}
+
 /* ---------- Radio : la file se remplit toute seule, à partir de la bibliothèque ---------- */
 async function startRadio(song) {
   if (!song?.id || song.type === 'podcast') return;

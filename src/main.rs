@@ -1,6 +1,7 @@
 mod nav_identity;
 mod mix;
 mod radio;
+mod recap;
 mod safe_fetch;
 mod requests;
 mod upload;
@@ -117,6 +118,8 @@ struct UserStats {
     recent: Vec<PlayEntry>,
     track_counts: HashMap<String, u64>,
     track_titles: HashMap<String, String>,
+    #[serde(default)]
+    years: std::collections::BTreeMap<String, recap::Year>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1879,7 +1882,7 @@ async fn api_play_event(
     let mut all = load_all_stats(&state.data_dir)?;
     let st = all.entry(u).or_default();
     st.total_plays += 1;
-    let dur = req.duration.unwrap_or(0);
+    let dur = req.duration.unwrap_or(0).min(86_400);
     st.total_seconds += dur;
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1969,7 +1972,8 @@ async fn api_admin_overview(
             "torrents": torrents_ok,
             "extra": state.cfg.source_command.is_some()
         },
-        "users": stats
+        // Les totaux seulement : le détail des écoutes n'appartient qu'à chaque personne.
+        "users": stats.iter().map(|(u, s)| (u.clone(), serde_json::json!({ "total_plays": s.total_plays, "total_seconds": s.total_seconds }))).collect::<serde_json::Map<_, _>>()
     })))
 }
 
@@ -4427,6 +4431,8 @@ async fn main() {
         .route("/api/playlists/:id/remove", post(api_playlist_remove))
         .route("/api/playlists/:id/delete", post(api_playlist_delete))
         .route("/api/playlists/:id/share", get(share::members).post(share::grant))
+        .route("/api/heard", post(recap::heard))
+        .route("/api/recap", get(recap::show))
         .route("/api/radio", post(radio::next))
         .route("/api/links", get(share::mine).post(share::create))
         .route("/api/links/:token", axum::routing::delete(share::revoke))

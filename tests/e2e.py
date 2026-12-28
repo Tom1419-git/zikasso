@@ -173,7 +173,13 @@ check("radio tirée de la bibliothèque, sans le titre de départ", [x["id"] for
 check("radio : titre inconnu ou personne non connectée", bob.json("POST", "/api/radio", {"id": "rien"})[0] == 404 and nobody.json("POST", "/api/radio", {"id": track["id"]})[0] == 401)
 check("lecture enregistrée", bob.json("POST", "/api/play-event", {"id": track["id"], "title": "Premier essai", "artist": "Artiste Test", "duration": 6})[0] == 200)
 check("statistiques personnelles", bob.json("GET", "/api/profile")[1]["total_plays"] == 1 and axb.json("GET", "/api/profile")[1]["total_plays"] == 0)
+heard = lambda c, sec: c.json("POST", "/api/heard", {"id": track["id"], "title": "Premier essai", "artist": "Artiste Test", "duration": 60, "seconds": sec, "offset": 60})[0]
+check("temps écouté enregistré", heard(bob, 45) == 200 and heard(bob, 5) == 200 and heard(bob, 90_000) == 400 and heard(nobody, 45) == 401)
+y = bob.json("GET", "/api/recap")[1]
+check("récapitulatif de l'année", y["plays"] == 1 and y["seconds"] == 50 and y["tracks"][0]["title"] == "Premier essai" and sum(y["months"]) == 50, y)
+check("récapitulatif propre à chaque compte", axb.json("GET", "/api/recap")[1]["plays"] == 0 and admin.json("GET", "/api/recap")[1]["plays"] == 0)
 o = admin.json("GET", "/api/admin/overview")[1]
+check("l'administrateur ne voit que des totaux", set(o["users"]["a_b"]) == {"total_plays", "total_seconds"}, o["users"])
 check("état des services", o["services"]["navidrome"] and o["services"]["slskd"] is None, o["services"])
 
 check("dernier administrateur protégé", admin.json("DELETE", "/api/admin/accounts/alice")[0] == 409)
