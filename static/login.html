@@ -6,13 +6,14 @@
   <meta name="theme-color" content="@@FOND@@" />
   <meta name="robots" content="noindex" />
   <link rel="manifest" href="/manifest.json" />
-  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="icon" type="image/png" href="/logo-petit.png" />
   <link rel="apple-touch-icon" href="/logo.png" />
   <title>@@NOM@@ : connexion</title>
   <style>
     * { box-sizing: border-box; margin: 0; }
     [hidden] { display: none !important; }
     body { min-height: 100dvh; display: grid; place-items: center; padding: 24px 18px; background: @@FOND@@; color: #f4f6f7; font: 16px/1.5 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body::before { content: ""; position: fixed; inset: 0 0 auto; height: 6px; background: linear-gradient(125deg, @@FACETTE_1@@ 0 34%, @@FACETTE_2@@ 34% 67%, @@FACETTE_3@@ 67%); }
     main { width: 100%; max-width: 380px; }
     header { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; font-weight: 750; font-size: 1.3rem; }
     header img { width: 44px; height: 44px; border-radius: 11px; }

@@ -222,7 +222,7 @@ fn same_origin(headers: &HeaderMap, cfg: &Config) -> bool {
 
 /// Tout ce qui n'est pas dans cette liste demande une session.
 fn is_public(path: &str) -> bool {
-    matches!(path, "/" | "/login" | "/healthz" | "/logo.png" | "/manifest.json" | "/sw.js" | "/offline.js" | "/ui.css" | "/ui.js"
+    matches!(path, "/" | "/login" | "/healthz" | "/logo.png" | "/logo-petit.png" | "/manifest.json" | "/sw.js" | "/offline.js" | "/ui.css" | "/ui.js"
         | "/api/auth/status" | "/api/auth/setup" | "/api/auth/login" | "/api/auth/logout" | "/api/auth/oidc/start" | "/api/auth/oidc/callback")
 }
 
@@ -231,6 +231,7 @@ pub async fn guard(State(st): State<AppState>, mut req: Request, next: Next) -> 
     for k in bad { req.headers_mut().remove(k); }
     let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     if !safe && !same_origin(req.headers(), &st.cfg) { return err(StatusCode::FORBIDDEN, "Requête refusée.").into_response(); }
+    if !st.sources.allows(req.uri().path()) { return StatusCode::NOT_FOUND.into_response(); }
     if !is_public(req.uri().path()) {
         let Some((user, admin)) = st.auth.identify(req.headers()).await else { return err(StatusCode::UNAUTHORIZED, "Connexion requise.").into_response() };
         let Ok(value) = HeaderValue::from_str(&user) else { return StatusCode::UNAUTHORIZED.into_response() };

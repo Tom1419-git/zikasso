@@ -275,8 +275,84 @@ function renderSettings() {
     <h2>Application</h2>${row('Installer @@NOM@@', how, installPrompt ? `<button class="btn btn-primary btn-sm" onclick="installApp()">Installer</button>` : '')}
     ${go('Musique hors ligne', 'Écoute sans réseau sur cet appareil.', "nav('offline')")}
     <h2>Écoute</h2>${go('Égaliseur', 'Profils sonores et volume homogène.', 'openEqModal()')}${go('Fondu enchaîné', 'Transition entre les titres.', 'openFadeModal()')}${go('Minuteur', 'Arrêt automatique de la lecture.', 'openSleepModal()')}${go('Appareils', 'Continuer sur un autre appareil.', 'openDevicesModal()')}
-    <h2>Compte</h2>${row('Session', esc(state.user), '<button class="btn btn-ghost btn-sm" onclick="logout()">Se déconnecter</button>')}${state.account === 'local' ? `<form class="set-row" onsubmit="changePassword(event)" style="flex-wrap:wrap;gap:8px"><input type="text" name="username" autocomplete="username" value="${esc(state.user)}" hidden /><input class="input" type="password" name="current" placeholder="Mot de passe actuel" autocomplete="current-password" required style="min-width:150px" /><input class="input" type="password" name="new" placeholder="Nouveau (8 caractères min.)" autocomplete="new-password" minlength="8" required style="min-width:150px" /><input class="input" type="password" name="again" placeholder="Répéter" autocomplete="new-password" required style="min-width:150px" /><button class="btn btn-ghost btn-sm">Changer</button></form>` : ''}${go('Profil et statistiques', esc(state.user), "nav('profile')")}${go('Importer', 'Playlist Spotify, Apple Music, texte ou fichiers.', "nav('import')")}${state.isAdmin ? go('Administration', '', "nav('admin')") : ''}
+    <h2>Compte</h2>${row('Session', esc(state.user), '<button class="btn btn-ghost btn-sm" onclick="logout()">Se déconnecter</button>')}${state.account === 'local' ? `<form class="set-row" onsubmit="changePassword(event)" style="flex-wrap:wrap;gap:8px"><input type="text" name="username" autocomplete="username" value="${esc(state.user)}" hidden /><input class="input" type="password" name="current" placeholder="Mot de passe actuel" autocomplete="current-password" required style="min-width:150px" /><input class="input" type="password" name="new" placeholder="Nouveau (8 caractères min.)" autocomplete="new-password" minlength="8" required style="min-width:150px" /><input class="input" type="password" name="again" placeholder="Répéter" autocomplete="new-password" required style="min-width:150px" /><button class="btn btn-ghost btn-sm">Changer</button></form>` : ''}${go('Profil et statistiques', esc(state.user), "nav('profile')")}${go('Importer', 'Playlist Spotify, Apple Music, texte ou fichiers.', "nav('import')")}${state.isAdmin ? go('Sources', 'Soulseek, torrents et podcasts.', "nav('sources')") + go('Administration', 'Comptes, bibliothèque et état des services.', "nav('admin')") : ''}
     <div class="hide-sm"><h2>Raccourcis clavier</h2>${[['Lecture / pause', 'Espace'], ['Titre suivant, précédent', 'N, P'], ['Avancer, reculer de 10 s', '→, ←'], ['Volume', '↑, ↓'], ['Rechercher', '/'], ['File, paroles', 'Q, L'], ['Lecteur plein écran', 'F'], ['Fermer', 'Échap']].map(([a, b]) => row(a, '', `<span>${b.split(', ').map(k => `<kbd>${k}</kbd>`).join(' ')}</span>`)).join('')}</div></div>`;
+}
+
+/* ---------- Sources (administrateurs) ---------- */
+const SOURCES = {
+  slskd: { name: 'Soulseek, avec slskd', what: 'Recherche et télécharge titre par titre.', url: 'http://slskd:5030', key: 'Clé d\'API', keyHelp: 'Dans slskd : fichier de configuration, web.authentication.api_keys.', login: true },
+  prowlarr: { name: 'Prowlarr', what: 'Cherche des torrents dans les indexeurs que tu y as choisis. Va avec qBittorrent.', url: 'http://prowlarr:9696', key: 'Clé d\'API', keyHelp: 'Dans Prowlarr : Settings, General, API Key.' },
+  qbittorrent: { name: 'qBittorrent', what: 'Télécharge les torrents trouvés par Prowlarr.', url: 'http://qbittorrent:8080', login: true, path: true },
+  audiobookshelf: { name: 'Podcasts, avec Audiobookshelf', what: 'Écoute et ajoute des podcasts.', url: 'http://audiobookshelf:80', key: 'Clé d\'API', keyHelp: 'Dans Audiobookshelf : Settings, API Keys.', login: true },
+};
+const TIER_NAMES = { soulseek: 'Soulseek', torrents: 'Torrents', extra: 'Commande externe' };
+let srcCfg = null;
+async function renderSources(serial) {
+  srcCfg = await api('/api/admin/sources');
+  if (serial !== undefined && serial !== viewSerial) return;
+  document.getElementById('mainView').innerHTML = `<div class="set"><h1>Sources</h1>
+    <p style="color:var(--muted);margin:8px 0 20px">Tout est éteint au départ. Branche les services que tu utilises déjà. Tu restes responsable de ce que tu télécharges : respecte le droit d'auteur de ton pays.</p>
+    ${Object.keys(SOURCES).map(srcCard).join('')}
+    <h2>Ordre des sources</h2><p style="color:var(--muted);margin-bottom:10px">Pour chaque titre demandé, @@NOM@@ essaie la première source, puis la suivante si rien ne convient.</p>
+    <div class="src" id="srcOrder">${srcOrder()}</div></div>`;
+}
+function srcCard(id) {
+  const d = SOURCES[id], c = srcCfg[id], kept = 'Enregistré, laisse vide pour le garder';
+  const field = (n, label, val, type, ph, help) => `<label>${label}<input class="input" name="${n}" type="${type}" value="${esc(val)}" placeholder="${esc(ph)}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false" />${help ? `<small>${help}</small>` : ''}</label>`;
+  return `<form class="src" id="src-${id}" onsubmit="srcSave(event,'${id}')"><header><div><h3>${d.name}</h3><p>${d.what}</p></div>
+    <input type="checkbox" class="chk" name="enabled" aria-label="Activer ${d.name}" ${c.enabled ? 'checked' : ''} /></header>
+    <div class="fields">${field('url', 'Adresse', c.url, 'text', d.url)}
+      ${d.key ? field('key', d.key, '', 'password', c.hasKey ? kept : '', d.keyHelp) : ''}
+      ${d.login ? field('user', d.key ? 'Ou nom d\'utilisateur' : 'Nom d\'utilisateur', c.user, 'text', '') + field('password', 'Mot de passe', '', 'password', c.hasPassword ? kept : '') : ''}
+      ${d.path ? field('path', 'Dossier d\'arrivée, vu par qBittorrent', srcCfg.torrentPath, 'text', '/downloads/torrents') : ''}</div>
+    <div class="acts"><button class="btn btn-primary btn-sm">Enregistrer</button><button type="button" class="btn btn-ghost btn-sm" onclick="srcTest('${id}')">Tester la connexion</button>
+      ${c.url ? `<button type="button" class="btn btn-ghost btn-sm" onclick="srcForget('${id}')">Effacer</button>` : ''}</div>
+    <div class="say" role="status" hidden></div></form>`;
+}
+const srcOrder = () => srcCfg.order.filter(t => t !== 'extra' || srcCfg.extra).map((t, i, l) => `<div class="src-order"><span style="color:var(--muted)">${i + 1}</span><b>${TIER_NAMES[t]}</b>
+  <button class="btn btn-ghost btn-sm" aria-label="Monter ${TIER_NAMES[t]}" onclick="srcMove('${t}',-1)" ${i ? '' : 'disabled'}>Monter</button><button class="btn btn-ghost btn-sm" aria-label="Descendre ${TIER_NAMES[t]}" onclick="srcMove('${t}',1)" ${i < l.length - 1 ? '' : 'disabled'}>Descendre</button></div>`).join('');
+function srcRead(id) {
+  const f = document.getElementById('src-' + id), v = n => f.elements[n]?.value ?? undefined;
+  return { enabled: f.elements.enabled.checked, url: v('url'), user: v('user'), password: v('password'), key: v('key') };
+}
+function srcSay(id, text, ok) {
+  const e = document.querySelector(`#src-${id} .say`);
+  e.hidden = false; e.textContent = text; e.className = 'say ' + (ok === undefined ? '' : ok ? 'ok' : 'ko');
+}
+async function srcSave(ev, id) {
+  ev.preventDefault();
+  const path = ev.target.elements.path?.value;
+  try {
+    const change = srcRead(id), r = await postJson('/api/admin/sources', { service: id, change, torrentPath: path });
+    applyFeatures(r.features);
+    srcCfg = await api('/api/admin/sources');
+    ev.target.outerHTML = srcCard(id);
+    srcSay(id, !srcCfg[id].enabled ? 'Enregistré. Cette source est éteinte.' : (id === 'prowlarr' || id === 'qbittorrent') && !r.features.torrents ? `Enregistré. Active aussi ${id === 'prowlarr' ? 'qBittorrent' : 'Prowlarr'} pour utiliser les torrents.` : 'Enregistré et activé.', true);
+  } catch (e) { srcSay(id, e.message, false); }
+}
+async function srcTest(id) {
+  srcSay(id, 'Essai en cours...');
+  try { const r = await postJson('/api/admin/sources/test', { service: id, change: srcRead(id) }); srcSay(id, r.message, r.ok); }
+  catch (e) { srcSay(id, e.message, false); }
+}
+function srcForget(id) {
+  openConfirmModal('Effacer ces réglages ?', `${SOURCES[id].name} sera éteint, et son adresse et ses mots de passe seront effacés d'ici.`, async () => {
+    try { applyFeatures((await postJson('/api/admin/sources', { service: id, change: { forget: true } })).features); await renderSources(); showToast('Réglages effacés'); }
+    catch (e) { srcSay(id, e.message, false); }
+  });
+}
+async function srcMove(t, by) {
+  const o = srcCfg.order.filter(x => x !== 'extra' || srcCfg.extra), i = o.indexOf(t);
+  [o[i], o[i + by]] = [o[i + by], o[i]];
+  for (const x of srcCfg.order) if (!o.includes(x)) o.push(x);
+  try { await postJson('/api/admin/sources', { order: o }); srcCfg.order = o; document.getElementById('srcOrder').innerHTML = srcOrder(); }
+  catch (e) { showToast(e.message); }
+}
+function applyFeatures(f) {
+  state.features = f;
+  document.documentElement.classList.toggle('no-downloads', !f.downloads);
+  document.documentElement.classList.toggle('no-podcasts', !f.podcasts);
 }
 
 /* ---------- Clavier, gestes, curseurs ---------- */

@@ -16,11 +16,17 @@ pub async fn run(command: &Path, data_dir: &Path, music_dir: &Path, artist: &str
     result
 }
 
-async fn run_in(command: &Path, work: &Path, music_dir: &Path, artist: &str, title: &str) -> Result<PathBuf, String> {
-    let mut cmd = tokio::process::Command::new(command);
-    cmd.arg(artist).arg(title).arg(work).kill_on_drop(true).stdin(std::process::Stdio::null());
-    // Les secrets du serveur ne sont pas transmis à la commande.
+/// Prépare une commande externe sans lui transmettre les secrets du serveur.
+pub fn command(path: &Path) -> tokio::process::Command {
+    let mut cmd = tokio::process::Command::new(path);
+    cmd.kill_on_drop(true).stdin(std::process::Stdio::null());
     for (k, _) in std::env::vars_os() { if k.to_string_lossy().starts_with("APP_") { cmd.env_remove(k); } }
+    cmd
+}
+
+async fn run_in(command: &Path, work: &Path, music_dir: &Path, artist: &str, title: &str) -> Result<PathBuf, String> {
+    let mut cmd = self::command(command);
+    cmd.arg(artist).arg(title).arg(work);
     let out = tokio::time::timeout(MAX_RUN, cmd.output()).await.map_err(|_| "délai dépassé".to_string())?.map_err(|e| e.to_string())?;
     if !out.status.success() { return Err(format!("rien trouvé ({})", out.status)); }
     let mut files = Vec::new();

@@ -4,6 +4,8 @@ mod safe_fetch;
 mod requests;
 mod upload;
 mod config;
+mod settings;
+mod torrents;
 /// Présentation du serveur auprès des services publics (catalogue, paroles, pochettes).
 pub const USER_AGENT: &str = concat!(env!("APP_SLUG"), "/", env!("CARGO_PKG_VERSION"));
 
@@ -38,6 +40,7 @@ use tokio::sync::{Mutex, RwLock};
 struct AppState {
     http: reqwest::Client,
     cfg: Arc<config::Config>,
+    sources: Arc<settings::Store>,
     auth: Arc<auth::Auth>,
     nav_identity: Option<nav_identity::NavIdentityClient>,
     abs_token: Arc<RwLock<Option<(String, u64)>>>,
@@ -136,6 +139,11 @@ struct QueueItem {
     slsk_size: Option<u64>,
     #[serde(default)]
     backups: Vec<SlskCandidate>,
+    /// Étiquette posée sur le torrent dans qBittorrent, et empreinte du lien.
+    #[serde(default)]
+    torrent_tag: Option<String>,
+    #[serde(default)]
+    source_key: Option<String>,
     /// Nombre de relances automatiques déjà faites pour un titre introuvable.
     #[serde(default)]
     attempts: u32,
@@ -438,7 +446,7 @@ mod identity_tests {
     }
 }
 
-fn load_track_meta(data_dir: &PathBuf) -> HashMap<String, TrackMeta> {
+fn load_track_meta(data_dir: &StdPath) -> HashMap<String, TrackMeta> {
     let p = data_dir.join("track_meta.json");
     if let Ok(txt) = fs::read_to_string(p) {
         if let Ok(map) = serde_json::from_str(&txt) {
@@ -469,36 +477,36 @@ fn write_private_json<T: Serialize>(path: &StdPath, value: &T) -> Result<(), Sta
     if result.is_err() { let _ = fs::remove_file(tmp); }
     result.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-fn load_playlists_meta(data_dir: &PathBuf) -> Result<HashMap<String, PlaylistMeta>, StatusCode> {
+fn load_playlists_meta(data_dir: &StdPath) -> Result<HashMap<String, PlaylistMeta>, StatusCode> {
     read_json_map(&data_dir.join("playlists.json"))
 }
-fn save_playlists_meta(data_dir: &PathBuf, map: &HashMap<String, PlaylistMeta>) -> Result<(), StatusCode> {
+fn save_playlists_meta(data_dir: &StdPath, map: &HashMap<String, PlaylistMeta>) -> Result<(), StatusCode> {
     write_private_json(&data_dir.join("playlists.json"), map)
 }
-fn load_all_stats(data_dir: &PathBuf) -> Result<HashMap<String, UserStats>, StatusCode> {
+fn load_all_stats(data_dir: &StdPath) -> Result<HashMap<String, UserStats>, StatusCode> {
     read_json_map(&data_dir.join("stats.json"))
 }
-fn save_all_stats(data_dir: &PathBuf, map: &HashMap<String, UserStats>) -> Result<(), StatusCode> {
+fn save_all_stats(data_dir: &StdPath, map: &HashMap<String, UserStats>) -> Result<(), StatusCode> {
     write_private_json(&data_dir.join("stats.json"), map)
 }
 
-fn load_queue_disk(data_dir: &PathBuf) -> Result<VecDeque<QueueItem>, StatusCode> {
+fn load_queue_disk(data_dir: &StdPath) -> Result<VecDeque<QueueItem>, StatusCode> {
     read_json_map(&data_dir.join("queue.json"))
 }
-fn save_queue_disk(data_dir: &PathBuf, q: &VecDeque<QueueItem>) {
+fn save_queue_disk(data_dir: &StdPath, q: &VecDeque<QueueItem>) {
     if write_private_json(&data_dir.join("queue.json"), q).is_err() { eprintln!("Échec de sauvegarde de la file"); }
 }
-fn load_inflight_disk(data_dir: &PathBuf) -> Result<Vec<QueueItem>, StatusCode> {
+fn load_inflight_disk(data_dir: &StdPath) -> Result<Vec<QueueItem>, StatusCode> {
     read_json_map(&data_dir.join("inflight.json"))
 }
-fn save_inflight_disk(data_dir: &PathBuf, v: &Vec<QueueItem>) {
+fn save_inflight_disk(data_dir: &StdPath, v: &Vec<QueueItem>) {
     if write_private_json(&data_dir.join("inflight.json"), v).is_err() { eprintln!("Échec de sauvegarde des transferts"); }
 }
-fn load_history_disk(data_dir: &PathBuf) -> Result<Vec<QueueItem>, StatusCode> {
+fn load_history_disk(data_dir: &StdPath) -> Result<Vec<QueueItem>, StatusCode> {
     read_json_map(&data_dir.join("history.json"))
 }
-fn save_history_disk(data_dir: &PathBuf, h: &Vec<QueueItem>) {
-    let slice = if h.len() > 200 { &h[h.len() - 200..] } else { &h[..] };
+fn save_history_disk(data_dir: &StdPath, h: &[QueueItem]) {
+    let slice = if h.len() > 200 { &h[h.len() - 200..] } else { h };
     if write_private_json(&data_dir.join("history.json"), &slice).is_err() { eprintln!("Échec de sauvegarde de l'historique"); }
 }
 
@@ -538,7 +546,7 @@ fn parse_text_tracks(text: &str) -> Vec<ImportedTrack> {
     out
 }
 
-fn save_data_url_cover(data_dir: &PathBuf, prefix: &str, data_url: &str) -> Option<String> {
+fn save_data_url_cover(data_dir: &StdPath, prefix: &str, data_url: &str) -> Option<String> {
     let b64 = data_url.split_once(";base64,").map(|x| x.1)?;
     let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()?;
     if bytes.len() < 100 || bytes.len() > 5_000_000 {
@@ -553,7 +561,8 @@ fn save_data_url_cover(data_dir: &PathBuf, prefix: &str, data_url: &str) -> Opti
 const TOKEN_TTL_SECS: u64 = 3600;
 
 async fn get_abs_token(state: &AppState) -> Option<String> {
-    let c = &state.cfg.podcasts;
+    let src = state.sources.get();
+    let c = &src.audiobookshelf;
     if !c.enabled() { return None; }
     if !c.api_key.is_empty() { return Some(c.api_key.clone()); }
     if let Some((t, at)) = state.abs_token.read().await.clone() {
@@ -570,7 +579,8 @@ async fn get_abs_token(state: &AppState) -> Option<String> {
 
 /// Jeton slskd, ou clé d'API préfixée par `key:` (voir `SlskAuth`).
 async fn get_slskd_token(state: &AppState) -> Option<String> {
-    let c = &state.cfg.slskd;
+    let src = state.sources.get();
+    let c = &src.slskd;
     if !c.enabled() { return None; }
     if !c.api_key.is_empty() { return Some(format!("key:{}", c.api_key)); }
     if let Some((t, at)) = state.slskd_token.read().await.clone() {
@@ -669,7 +679,7 @@ fn requested_variants(title: &str) -> Vec<String> {
 /// Filtre d'un fichier Soulseek : titre complet dans le nom du fichier, artiste dans
 /// le chemin, pas de variante (reprise, remix, live...) non demandée.
 fn slsk_file_matches(path: &str, artist: &str, title: &str) -> bool {
-    let base = path.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(path);
+    let base = path.rsplit(['\\', '/']).next().unwrap_or(path);
     let base = base.rsplit_once('.').map(|(b, _)| b).unwrap_or(base);
     let base_tokens: Vec<String> = norm(base).split_whitespace().map(str::to_owned).collect();
     let path_tokens: Vec<String> = norm(path).split_whitespace().map(str::to_owned).collect();
@@ -766,6 +776,13 @@ async fn logo_png() -> impl IntoResponse {
     )
 }
 
+async fn logo_small_png() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=86400")],
+        include_bytes!("../marque/logo-petit.png").as_slice(),
+    )
+}
+
 async fn manifest_json() -> impl IntoResponse {
     (
         [
@@ -832,7 +849,7 @@ async fn enqueue_personal(state: &AppState, items: Vec<QueueItem>) -> Result<usi
     Ok(added)
 }
 
-fn load_known_users(data_dir: &PathBuf) -> HashSet<String> {
+fn load_known_users(data_dir: &StdPath) -> HashSet<String> {
     let mut users: HashSet<String> = fs::read(data_dir.join("known_users.json"))
         .ok().and_then(|v| serde_json::from_slice(&v).ok()).unwrap_or_default();
     users.extend(load_all_stats(data_dir).unwrap_or_default().into_keys());
@@ -868,7 +885,7 @@ async fn api_me(State(state): State<AppState>, headers: HeaderMap) -> Result<Jso
     let u = get_username(&headers);
     if u.is_empty() { return Err(StatusCode::UNAUTHORIZED); }
     remember_user(&state, &u).await?;
-    Ok(Json(serde_json::json!({ "username": u, "isAdmin": is_admin(&headers), "features": state.cfg.features(), "account": state.auth.account_kind(&u).await })))
+    Ok(Json(serde_json::json!({ "username": u, "isAdmin": is_admin(&headers), "features": state.sources.features(), "account": state.auth.account_kind(&u).await })))
 }
 
 /// Navidrome compte aussi les titres dont le fichier n'existe plus. On affiche ce qui est
@@ -1179,7 +1196,7 @@ async fn api_import_text_start(
                 slsk_user: None,
                 slsk_file: None,
                 slsk_size: None,
-                backups: Vec::new(), attempts: 0, next_retry: 0, wait_since: 0,
+                backups: Vec::new(), torrent_tag: None, source_key: None, attempts: 0, next_retry: 0, wait_since: 0,
             });
         }
     }
@@ -1198,7 +1215,7 @@ async fn api_import_text_start(
         item.requesters = vec![owner.clone()];
     }
     let missing = to_queue.len();
-    let queued_count = if state.cfg.downloads_enabled() { enqueue_personal(&state, to_queue).await? } else { 0 };
+    let queued_count = if state.sources.downloads() { enqueue_personal(&state, to_queue).await? } else { 0 };
 
     Ok(Json(serde_json::json!({
         "navidrome_id": nav_id,
@@ -1501,7 +1518,7 @@ fn link_album_tracks(tracks: &mut [serde_json::Value], local: &[serde_json::Valu
 /// l'on a ouvert, et aucun titre possédé ne disparaît de la page.
 async fn catalog_album_with_library(state: AppState, cid: u64, album: &str, local: &[serde_json::Value]) -> Option<Json<serde_json::Value>> {
     let mut page = api_catalog_album(State(state), Path(cid.to_string())).await.ok()?.0;
-    if page["tracks"].as_array().map_or(true, |t| t.is_empty()) { return None; }
+    if page["tracks"].as_array().is_none_or(|t| t.is_empty()) { return None; }
     page["album"]["title"] = serde_json::json!(album);
     if let Some(y) = local.iter().find_map(|s| s["year"].as_u64()) { page["album"]["year"] = serde_json::json!(y.to_string()); }
     let tracks = page["tracks"].as_array_mut()?;
@@ -1614,7 +1631,7 @@ async fn api_catalog_queue_tracks(
             slsk_user: None,
             slsk_file: None,
             slsk_size: None,
-            backups: Vec::new(), attempts: 0, next_retry: 0, wait_since: 0,
+            backups: Vec::new(), torrent_tag: None, source_key: None, attempts: 0, next_retry: 0, wait_since: 0,
         });
     }
     let count = enqueue_personal(&state, pending).await?;
@@ -1635,15 +1652,15 @@ async fn api_podcast_feed(
 
     let mut abs_eps: Vec<(String, String, String)> = Vec::new();
     if let Some(tok) = get_abs_token(&state).await {
-        if let Ok(libs) = state.http.get(format!("{}/api/libraries", state.cfg.podcasts.url)).bearer_auth(&tok).send().await {
+        if let Ok(libs) = state.http.get(format!("{}/api/libraries", state.sources.get().audiobookshelf.url)).bearer_auth(&tok).send().await {
             if let Ok(lv) = libs.json::<serde_json::Value>().await {
                 for lib in lv["libraries"].as_array().cloned().unwrap_or_default() {
                     if let Some(lid) = lib["id"].as_str() {
-                        if let Ok(items) = state.http.get(format!("{}/api/libraries/{}/items", state.cfg.podcasts.url, lid)).bearer_auth(&tok).send().await {
+                        if let Ok(items) = state.http.get(format!("{}/api/libraries/{}/items", state.sources.get().audiobookshelf.url, lid)).bearer_auth(&tok).send().await {
                             if let Ok(iv) = items.json::<serde_json::Value>().await {
                                 for it in iv["results"].as_array().cloned().unwrap_or_default() {
                                     if let Some(iid) = it["id"].as_str() {
-                                        if let Ok(fr) = state.http.get(format!("{}/api/items/{}?expanded=1", state.cfg.podcasts.url, iid)).bearer_auth(&tok).send().await {
+                                        if let Ok(fr) = state.http.get(format!("{}/api/items/{}?expanded=1", state.sources.get().audiobookshelf.url, iid)).bearer_auth(&tok).send().await {
                                             if let Ok(fv) = fr.json::<serde_json::Value>().await {
                                                 for ep in fv["media"]["episodes"].as_array().cloned().unwrap_or_default() {
                                                     if let (Some(et), Some(ino)) = (ep["title"].as_str(), ep["audioFile"]["ino"].as_str()) {
@@ -1735,7 +1752,7 @@ async fn api_podcast_download(
             slsk_user: None,
             slsk_file: None,
             slsk_size: None,
-            backups: Vec::new(), attempts: 0, next_retry: 0, wait_since: 0,
+            backups: Vec::new(), torrent_tag: None, source_key: None, attempts: 0, next_retry: 0, wait_since: 0,
         });
         save_inflight_disk(&state.data_dir, &inf);
     }
@@ -1757,11 +1774,11 @@ async fn api_podcast_download(
                     }
                 }
                             if let Some(tok) = get_abs_token(&st_clone).await {
-                                if let Ok(libs) = st_clone.http.get(format!("{}/api/libraries", st_clone.cfg.podcasts.url)).bearer_auth(&tok).send().await {
+                                if let Ok(libs) = st_clone.http.get(format!("{}/api/libraries", st_clone.sources.get().audiobookshelf.url)).bearer_auth(&tok).send().await {
                                     if let Ok(lv) = libs.json::<serde_json::Value>().await {
                                         for lib in lv["libraries"].as_array().cloned().unwrap_or_default() {
                                             if let Some(lid) = lib["id"].as_str() {
-                                                let _ = st_clone.http.post(format!("{}/api/libraries/{}/scan", st_clone.cfg.podcasts.url, lid)).bearer_auth(&tok).send().await;
+                                                let _ = st_clone.http.post(format!("{}/api/libraries/{}/scan", st_clone.sources.get().audiobookshelf.url, lid)).bearer_auth(&tok).send().await;
                                             }
                                         }
                                     }
@@ -1798,7 +1815,7 @@ async fn api_profile(State(state): State<AppState>, headers: HeaderMap) -> Resul
             (label, *v)
         })
         .collect();
-    top.sort_by(|a, b| b.1.cmp(&a.1));
+    top.sort_by_key(|x| std::cmp::Reverse(x.1));
     top.truncate(8);
 
     Ok(Json(serde_json::json!({
@@ -1880,7 +1897,7 @@ async fn api_admin_overview(
     let slsk_ok = if let Some(tok) = get_slskd_token(&state).await {
         state
             .http
-            .get(format!("{}/api/v0/server", state.cfg.slskd.url))
+            .get(format!("{}/api/v0/server", state.sources.get().slskd.url))
             .slsk_auth(&tok)
             .send()
             .await
@@ -1891,6 +1908,11 @@ async fn api_admin_overview(
         false
     };
 
+    let src = state.sources.get();
+    let torrents_ok = if !src.torrents() { None } else {
+        let (p, q) = tokio::join!(torrents::test_prowlarr(&src.prowlarr), torrents::test_qbit(&src.qbittorrent, &state.cfg.torrents_dir));
+        Some(p.is_ok() && q.is_ok())
+    };
     let abs_ok = get_abs_token(&state).await.is_some();
     let stats = load_all_stats(&state.data_dir)?;
     let q_len = state.queue.lock().await.len() + state.in_flight.lock().await.len();
@@ -1903,8 +1925,9 @@ async fn api_admin_overview(
         },
         "services": {
             "navidrome": songs_res.is_some(),
-            "audiobookshelf": if state.cfg.podcasts.enabled() { Some(abs_ok) } else { None },
-            "slskd": if state.cfg.slskd.enabled() { Some(slsk_ok) } else { None },
+            "audiobookshelf": if state.sources.get().audiobookshelf.enabled() { Some(abs_ok) } else { None },
+            "slskd": if state.sources.get().slskd.enabled() { Some(slsk_ok) } else { None },
+            "torrents": torrents_ok,
             "extra": state.cfg.source_command.is_some()
         },
         "users": stats
@@ -2229,8 +2252,8 @@ async fn api_stream(
             builder = builder.header(h, v);
         }
     }
-    let stream = resp.bytes_stream().map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e));
-    Ok(builder.body(Body::from_stream(stream)).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?)
+    let stream = resp.bytes_stream().map_err(std::io::Error::other);
+    builder.body(Body::from_stream(stream)).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 fn artist_matches_loosely(target: &str, candidate: &str) -> bool {
@@ -2490,7 +2513,7 @@ async fn api_podcasts(State(state): State<AppState>) -> Result<Json<serde_json::
     let tok = get_abs_token(&state).await.ok_or(StatusCode::BAD_GATEWAY)?;
     let libs: serde_json::Value = state
         .http
-        .get(format!("{}/api/libraries", state.cfg.podcasts.url))
+        .get(format!("{}/api/libraries", state.sources.get().audiobookshelf.url))
         .bearer_auth(&tok)
         .send()
         .await
@@ -2505,7 +2528,7 @@ async fn api_podcasts(State(state): State<AppState>) -> Result<Json<serde_json::
             if let Some(lid) = lib["id"].as_str() {
                 let items: serde_json::Value = state
                     .http
-                    .get(format!("{}/api/libraries/{}/items", state.cfg.podcasts.url, lid))
+                    .get(format!("{}/api/libraries/{}/items", state.sources.get().audiobookshelf.url, lid))
                     .bearer_auth(&tok)
                     .send()
                     .await
@@ -2518,7 +2541,7 @@ async fn api_podcasts(State(state): State<AppState>) -> Result<Json<serde_json::
                         if let Some(iid) = it["id"].as_str() {
                             if let Ok(r) = state
                                 .http
-                                .get(format!("{}/api/items/{}?expanded=1", state.cfg.podcasts.url, iid))
+                                .get(format!("{}/api/items/{}?expanded=1", state.sources.get().audiobookshelf.url, iid))
                                 .bearer_auth(&tok)
                                 .send()
                                 .await
@@ -2543,7 +2566,7 @@ async fn api_podcast_cover(
     let tok = get_abs_token(&state).await.ok_or(StatusCode::BAD_GATEWAY)?;
     let resp = state
         .http
-        .get(format!("{}/api/items/{}/cover", state.cfg.podcasts.url, item_id))
+        .get(format!("{}/api/items/{}/cover", state.sources.get().audiobookshelf.url, item_id))
         .bearer_auth(&tok)
         .send()
         .await
@@ -2571,7 +2594,7 @@ async fn api_podcast_stream(
     let tok = get_abs_token(&state).await.ok_or(StatusCode::BAD_GATEWAY)?;
     let mut req = state
         .http
-        .get(format!("{}/api/items/{}/file/{}", state.cfg.podcasts.url, item_id, ino))
+        .get(format!("{}/api/items/{}/file/{}", state.sources.get().audiobookshelf.url, item_id, ino))
         .bearer_auth(&tok);
     if let Some(range) = headers.get(header::RANGE) {
         req = req.header(header::RANGE, range);
@@ -2589,7 +2612,7 @@ async fn api_podcast_stream(
             builder = builder.header(h, v);
         }
     }
-    let stream = resp.bytes_stream().map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e));
+    let stream = resp.bytes_stream().map_err(std::io::Error::other);
     Ok(builder.body(Body::from_stream(stream)).unwrap())
 }
 
@@ -2798,7 +2821,7 @@ async fn api_import_start(
                 slsk_user: None,
                 slsk_file: None,
                 slsk_size: None,
-                backups: Vec::new(), attempts: 0, next_retry: 0, wait_since: 0,
+                backups: Vec::new(), torrent_tag: None, source_key: None, attempts: 0, next_retry: 0, wait_since: 0,
             });
         }
     }
@@ -2836,7 +2859,7 @@ async fn api_import_start(
         item.requesters = vec![owner.clone()];
     }
     let missing = to_queue.len();
-    let queued_count = if state.cfg.downloads_enabled() { enqueue_personal(&state, to_queue).await? } else { 0 };
+    let queued_count = if state.sources.downloads() { enqueue_personal(&state, to_queue).await? } else { 0 };
 
     Ok(Json(serde_json::json!({
         "navidrome_id": nav_id,
@@ -2883,6 +2906,7 @@ async fn api_queue_retry_failed(State(state): State<AppState>, headers: HeaderMa
                 it.slsk_user = None;
                 it.slsk_file = None;
                 it.backups.clear();
+                it.torrent_tag = None;
                 items.push(it);
                 retried += 1;
             } else {
@@ -2924,6 +2948,7 @@ async fn api_queue_retry_one(
         it.slsk_user = None;
         it.slsk_file = None;
         it.backups.clear();
+        it.torrent_tag = None;
         let mut q = state.queue.lock().await;
         q.push_front(it);
         save_queue_disk(&state.data_dir, &q);
@@ -2943,7 +2968,7 @@ async fn api_queue_cancel(
     let candidate = match candidate { Some(x)=>Some(x), None=>state.in_flight.lock().await.iter().find(|x| x.id==id).cloned() };
     let candidate = match candidate { Some(x)=>Some(x), None=>state.current_item.read().await.as_ref().filter(|x| x.id==id).cloned() };
     let Some(item) = candidate else { return Ok(Json(serde_json::json!({"ok":false}))) };
-    if let Some(journal)=state.request_journal.as_ref().filter(|_| !item.id.starts_with("dl-")) {
+    if let Some(journal)=state.request_journal.as_ref().filter(|_| !item.id.starts_with("dl-") && !item.id.starts_with("tor-")) {
         let key=requests::key(&item.artist,&item.title);
         if journal.snapshot().await.active.contains_key(&key) {
             return match journal.detach_shared(&item.artist,&item.title,&user).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)? {
@@ -3106,7 +3131,7 @@ async fn api_slskd_search(
     let tok = get_slskd_token(&state).await.ok_or(StatusCode::BAD_GATEWAY)?;
     let sres: serde_json::Value = state
         .http
-        .post(format!("{}/api/v0/searches", state.cfg.slskd.url))
+        .post(format!("{}/api/v0/searches", state.sources.get().slskd.url))
         .slsk_auth(&tok)
         .json(&serde_json::json!({"searchText": req.query}))
         .send()
@@ -3121,7 +3146,7 @@ async fn api_slskd_search(
 
     let resps: Vec<serde_json::Value> = state
         .http
-        .get(format!("{}/api/v0/searches/{}/responses", state.cfg.slskd.url, sid))
+        .get(format!("{}/api/v0/searches/{}/responses", state.sources.get().slskd.url, sid))
         .slsk_auth(&tok)
         .send()
         .await
@@ -3132,7 +3157,7 @@ async fn api_slskd_search(
 
     let _ = state
         .http
-        .delete(format!("{}/api/v0/searches/{}", state.cfg.slskd.url, sid))
+        .delete(format!("{}/api/v0/searches/{}", state.sources.get().slskd.url, sid))
         .slsk_auth(&tok)
         .send()
         .await;
@@ -3161,7 +3186,7 @@ async fn api_slskd_search(
                     serde_json::json!({
                         "username": uname,
                         "filename": fname,
-                        "basename": fname.split(&['\\', '/'][..]).last().unwrap_or(fname),
+                        "basename": fname.split(&['\\', '/'][..]).next_back().unwrap_or(fname),
                         "size": size,
                         "bitDepth": f["bitDepth"],
                         "sampleRate": f["sampleRate"],
@@ -3172,7 +3197,7 @@ async fn api_slskd_search(
             }
         }
     }
-    items.sort_by(|a, b| b.0.cmp(&a.0));
+    items.sort_by_key(|x| std::cmp::Reverse(x.0));
     let top: Vec<serde_json::Value> = items.into_iter().take(20).map(|x| x.1).collect();
     Ok(Json(serde_json::json!({ "results": top })))
 }
@@ -3195,7 +3220,7 @@ async fn api_slskd_download(
     let tok = get_slskd_token(&state).await.ok_or(StatusCode::BAD_GATEWAY)?;
     let url = format!(
         "{}/api/v0/transfers/downloads/{}",
-        state.cfg.slskd.url,
+        state.sources.get().slskd.url,
         urlencoding::encode(&req.username)
     );
     state
@@ -3213,7 +3238,7 @@ async fn api_slskd_download(
         artist: req.artist.unwrap_or_else(|| "Soulseek".into()),
         title: req
             .title
-            .unwrap_or_else(|| req.filename.split(&['\\', '/'][..]).last().unwrap_or(&req.filename).to_string()),
+            .unwrap_or_else(|| req.filename.split(&['\\', '/'][..]).next_back().unwrap_or(&req.filename).to_string()),
         playlist_id: None,
         owner: Some(request_owner.clone()),
         requesters: vec![request_owner.clone()],
@@ -3222,7 +3247,7 @@ async fn api_slskd_download(
         slsk_user: Some(req.username),
         slsk_file: Some(req.filename),
         slsk_size: Some(req.size),
-        backups: Vec::new(), attempts: 0, next_retry: 0, wait_since: 0,
+        backups: Vec::new(), torrent_tag: None, source_key: None, attempts: 0, next_retry: 0, wait_since: 0,
     };
     inf.push(item);
     write_private_json(&state.data_dir.join("inflight.json"), &*inf)?;
@@ -3267,7 +3292,7 @@ async fn api_queue(State(state): State<AppState>, headers: HeaderMap) -> Result<
 async fn slskd_query_candidates(state: &AppState, tok: &str, query: &str, target_artist: &str, target_title: &str) -> Vec<SlskCandidate> {
     let Ok(sr) = state
         .http
-        .post(format!("{}/api/v0/searches", state.cfg.slskd.url))
+        .post(format!("{}/api/v0/searches", state.sources.get().slskd.url))
         .slsk_auth(tok)
         .json(&serde_json::json!({"searchText": query}))
         .send()
@@ -3284,7 +3309,7 @@ async fn slskd_query_candidates(state: &AppState, tok: &str, query: &str, target
     tokio::time::sleep(Duration::from_secs(7)).await;
     let resps: Vec<serde_json::Value> = match state
         .http
-        .get(format!("{}/api/v0/searches/{}/responses", state.cfg.slskd.url, sid))
+        .get(format!("{}/api/v0/searches/{}/responses", state.sources.get().slskd.url, sid))
         .slsk_auth(tok)
         .send()
         .await
@@ -3294,7 +3319,7 @@ async fn slskd_query_candidates(state: &AppState, tok: &str, query: &str, target
     };
     let _ = state
         .http
-        .delete(format!("{}/api/v0/searches/{}", state.cfg.slskd.url, sid))
+        .delete(format!("{}/api/v0/searches/{}", state.sources.get().slskd.url, sid))
         .slsk_auth(tok)
         .send()
         .await;
@@ -3342,7 +3367,7 @@ async fn slskd_query_candidates(state: &AppState, tok: &str, query: &str, target
                 + (if free { 250 } else { 0 })
                 + title_bonus
                 - (qlen.min(500) / 5);
-            if best.as_ref().map_or(true, |b| sc > b.0) {
+            if best.as_ref().is_none_or(|b| sc > b.0) {
                 best = Some((sc, SlskCandidate { user: u.clone(), file: fnm.to_string(), size: sz }));
             }
         }
@@ -3351,7 +3376,7 @@ async fn slskd_query_candidates(state: &AppState, tok: &str, query: &str, target
             seen_users.insert(u.clone());
         }
     }
-    cands.sort_by(|a, b| b.0.cmp(&a.0));
+    cands.sort_by_key(|x| std::cmp::Reverse(x.0));
     cands.into_iter().take(6).map(|x| x.1).collect()
 }
 
@@ -3393,7 +3418,7 @@ async fn recover_personal_requests(state: &AppState) -> Result<(), StatusCode> {
     let _guard = state.enqueue_guard.lock().await;
     let snapshot = journal.snapshot().await;
     let mut q = state.queue.lock().await;
-    q.retain(|item| item.id.starts_with("dl-") || !snapshot.active.get(&requests::key(&item.artist,&item.title))
+    q.retain(|item| item.id.starts_with("dl-") || item.id.starts_with("tor-") || !snapshot.active.get(&requests::key(&item.artist,&item.title))
         .map(|job| job.destinations.is_empty()).unwrap_or(false));
     let inf = state.in_flight.lock().await;
     let existing: HashSet<String> = q.iter().chain(inf.iter()).map(|x| requests::key(&x.artist, &x.title)).collect();
@@ -3402,7 +3427,7 @@ async fn recover_personal_requests(state: &AppState) -> Result<(), StatusCode> {
         let Some(dest) = req.destinations.first() else { continue };
         q.push_back(QueueItem { id:format!("recover-{:x}", rand::random::<u64>()), artist:req.artist, title:req.title,
             playlist_id:dest.playlist_id.clone(), owner:Some(dest.owner.clone()), requesters:vec![dest.owner.clone()], status:"queued".into(), detail:"Demande récupérée après redémarrage".into(),
-            slsk_user:None, slsk_file:None, slsk_size:None, backups: Vec::new(), attempts: 0, next_retry: 0, wait_since: 0 });
+            slsk_user:None, slsk_file:None, slsk_size:None, backups: Vec::new(), torrent_tag: None, source_key: None, attempts: 0, next_retry: 0, wait_since: 0 });
     }
     save_queue_disk(&state.data_dir, &q);
     Ok(())
@@ -3491,6 +3516,7 @@ async fn auto_retry_worker(state: AppState) {
             it.slsk_user = None;
             it.slsk_file = None;
             it.backups.clear();
+            it.torrent_tag = None;
             let _guard = state.enqueue_guard.lock().await;
             let mut q = state.queue.lock().await;
             q.push_back(it);
@@ -3567,83 +3593,120 @@ async fn search_worker(state: AppState) {
         let q_primary = norm(&format!("{} {}", clean_art, clean_tit));
         let q_alt = format!("{} flac", norm(&clean_tit));
 
-        // Tier 1: Soulseek (smart multi-query)
         item.status = "searching".into();
-        item.detail = "Recherche Soulseek (FLAC)...".into();
-        *state.current_item.write().await = Some(item.clone());
-
-        let mut enqueued_slsk = false;
-        if let Some(tok) = get_slskd_token(&state).await {
-            let mut remaining = slskd_query_candidates(&state, &tok, &q_primary, &item.artist, &item.title).await;
-            if remaining.is_empty() && !q_alt.trim().is_empty() {
-                item.detail = "Soulseek (requête élargie)...".into();
-                *state.current_item.write().await = Some(item.clone());
-                remaining = slskd_query_candidates(&state, &tok, &q_alt, &item.artist, &item.title).await;
-            }
-            while !remaining.is_empty() {
-                if stop_cancelled_search(&state,&item).await { continue 'work; }
-                let cand = remaining.remove(0);
-                let url = format!(
-                    "{}/api/v0/transfers/downloads/{}",
-                    state.cfg.slskd.url,
-                    urlencoding::encode(&cand.user)
-                );
-                if state
-                    .http
-                    .post(&url)
-                    .slsk_auth(&tok)
-                    .json(&serde_json::json!([{"filename": cand.file, "size": cand.size}]))
-                    .send()
-                    .await
-                    .map(|r| r.status().is_success())
-                    .unwrap_or(false)
-                {
-                    item.slsk_user = Some(cand.user);
-                    item.slsk_file = Some(cand.file);
-                    item.slsk_size = Some(cand.size);
-                    item.backups = remaining;
-                    item.status = "downloading".into();
-                    item.detail = "Soulseek : en file chez le pair...".into();
-                    enqueued_slsk = true;
-                    break;
-                }
-            }
-        }
-
-        if enqueued_slsk {
-            let mut inf = state.in_flight.lock().await;
-            inf.push(item);
-            save_inflight_disk(&state.data_dir, &inf);
-            drop(inf);
-            *state.current_item.write().await = None;
-            tokio::time::sleep(Duration::from_secs(6)).await;
-            continue;
-        }
-
-        // Source externe facultative : une commande choisie par l'administrateur.
-        if let Some(command) = state.cfg.source_command.clone() {
+        let order = state.sources.get().order.clone();
+        for tier in &order {
             if stop_cancelled_search(&state,&item).await { continue 'work; }
-            item.detail = "Source externe...".into();
-            *state.current_item.write().await = Some(item.clone());
-            match sources::run(&command, &state.data_dir, &state.music_dir, &item.artist, &item.title).await {
-                Ok(file) => {
-                    tag_file(&state.cfg, &file, &item.artist, &item.title).await;
-                    let _ = subsonic_get(&state, "startScan.view", &[]).await;
-                    item.status = "downloading".into();
-                    item.detail = "Reçu, indexation Navidrome...".into();
+            match tier.as_str() {
+                "soulseek" => {
+                item.detail = "Recherche Soulseek (FLAC)...".into();
+                *state.current_item.write().await = Some(item.clone());
+
+                let mut enqueued_slsk = false;
+                if let Some(tok) = get_slskd_token(&state).await {
+                    let mut remaining = slskd_query_candidates(&state, &tok, &q_primary, &item.artist, &item.title).await;
+                    if remaining.is_empty() && !q_alt.trim().is_empty() {
+                        item.detail = "Soulseek (requête élargie)...".into();
+                        *state.current_item.write().await = Some(item.clone());
+                        remaining = slskd_query_candidates(&state, &tok, &q_alt, &item.artist, &item.title).await;
+                    }
+                    while !remaining.is_empty() {
+                        if stop_cancelled_search(&state,&item).await { continue 'work; }
+                        let cand = remaining.remove(0);
+                        let url = format!(
+                            "{}/api/v0/transfers/downloads/{}",
+                            state.sources.get().slskd.url,
+                            urlencoding::encode(&cand.user)
+                        );
+                        if state
+                            .http
+                            .post(&url)
+                            .slsk_auth(&tok)
+                            .json(&serde_json::json!([{"filename": cand.file, "size": cand.size}]))
+                            .send()
+                            .await
+                            .map(|r| r.status().is_success())
+                            .unwrap_or(false)
+                        {
+                            item.slsk_user = Some(cand.user);
+                            item.slsk_file = Some(cand.file);
+                            item.slsk_size = Some(cand.size);
+                            item.backups = remaining;
+                            item.status = "downloading".into();
+                            item.detail = "Soulseek : en file chez le pair...".into();
+                            enqueued_slsk = true;
+                            break;
+                        }
+                    }
+                }
+
+                if enqueued_slsk {
                     let mut inf = state.in_flight.lock().await;
                     inf.push(item);
                     save_inflight_disk(&state.data_dir, &inf);
                     drop(inf);
                     *state.current_item.write().await = None;
-                    continue;
+                    tokio::time::sleep(Duration::from_secs(6)).await;
+                    continue 'work;
                 }
-                Err(e) => eprintln!("source externe : {e}"),
+                }
+                "torrents" => {
+                    let src = state.sources.get();
+                    if !src.torrents() { continue; }
+                    item.detail = "Recherche de torrents...".into();
+                    *state.current_item.write().await = Some(item.clone());
+                    let found = torrents::search(&src.prowlarr, &format!("{clean_art} {clean_tit}")).await.unwrap_or_else(|e| { eprintln!("Prowlarr : {e}"); Vec::new() });
+                    let words = significant_words(&clean_art);
+                    // Le nom doit citer l'artiste, et un seul titre ne justifie pas une discographie entière.
+                    let best = found.iter().find(|f| f.size < 1_600_000_000 && { let n = norm(&f.title); !words.is_empty() && words.iter().all(|w| n.contains(w.as_str())) });
+                    if let Some(best) = best {
+                        if stop_cancelled_search(&state,&item).await { continue 'work; }
+                        match start_torrent(&src, best).await {
+                            Ok((tag, key)) => {
+                                item.torrent_tag = Some(tag); item.source_key = key;
+                                item.status = "downloading".into();
+                                item.detail = format!("Torrent ({}) : en attente...", best.indexer);
+                                let mut inf = state.in_flight.lock().await;
+                                inf.push(item);
+                                save_inflight_disk(&state.data_dir, &inf);
+                                drop(inf);
+                                *state.current_item.write().await = None;
+                                tokio::time::sleep(Duration::from_secs(3)).await;
+                                continue 'work;
+                            }
+                            Err(e) => eprintln!("Torrent refusé : {e}"),
+                        }
+                    }
+                }
+                "extra" => {
+                // Source externe facultative : une commande choisie par l'administrateur.
+                if let Some(command) = state.cfg.source_command.clone() {
+                    if stop_cancelled_search(&state,&item).await { continue 'work; }
+                    item.detail = "Source externe...".into();
+                    *state.current_item.write().await = Some(item.clone());
+                    match sources::run(&command, &state.data_dir, &state.music_dir, &item.artist, &item.title).await {
+                        Ok(file) => {
+                            tag_file(&state.cfg, &file, &item.artist, &item.title).await;
+                            let _ = subsonic_get(&state, "startScan.view", &[]).await;
+                            item.status = "downloading".into();
+                            item.detail = "Reçu, indexation Navidrome...".into();
+                            let mut inf = state.in_flight.lock().await;
+                            inf.push(item);
+                            save_inflight_disk(&state.data_dir, &inf);
+                            drop(inf);
+                            *state.current_item.write().await = None;
+                            continue 'work;
+                        }
+                        Err(e) => eprintln!("source externe : {e}"),
+                    }
+                }
+                }
+                _ => {}
             }
         }
 
         item.status = "failed".into();
-        item.detail = "Introuvable".into();
+        item.detail = if state.sources.downloads() { "Introuvable" } else { "Aucune source de téléchargement activée" }.into();
 
         *state.current_item.write().await = None;
         let mut h = state.history.write().await;
@@ -3726,9 +3789,120 @@ async fn tag_new_files(state: &AppState, files: &[PathBuf]) {
 }
 
 async fn collect_slskd_files(state: &AppState) -> Vec<PathBuf> {
-    if !state.cfg.slskd.enabled() { return Vec::new(); }
+    if !state.sources.get().slskd.enabled() { return Vec::new(); }
     let (from, to) = (state.cfg.slskd_dir.clone(), state.music_dir.clone());
     tokio::task::spawn_blocking(move || sync_completed_slskd_files(&from, &to)).await.unwrap_or_default()
+}
+
+/// Envoie un résultat à qBittorrent. Rend l'étiquette de suivi et l'empreinte du lien.
+async fn start_torrent(src: &settings::Sources, found: &torrents::Found) -> Result<(String, Option<String>), String> {
+    let link = torrents::resolve(&src.prowlarr, found).await?;
+    let key = if let torrents::Link::Magnet(m) = &link { torrents::magnet_hash(m) } else { None };
+    let tag = format!("{}-{:016x}", torrents::CATEGORY, rand::random::<u64>());
+    torrents::Qbit::open(&src.qbittorrent).await?.add(&link, &tag, &src.torrent_path).await?;
+    Ok((tag, key))
+}
+
+enum TorrentNews { Progress(String), Imported(usize), Failed(String) }
+
+/// Où en sont les torrents demandés ici. Un torrent terminé est importé une seule fois.
+async fn follow_torrents(state: &AppState) -> HashMap<String, TorrentNews> {
+    let mut news = HashMap::new();
+    let wanted: Vec<(String, bool)> = state.in_flight.lock().await.iter()
+        .filter_map(|x| x.torrent_tag.clone().map(|t| (t, x.detail.contains("ndexation")))).collect();
+    if wanted.iter().all(|w| w.1) { return news; }
+    let src = state.sources.get();
+    let list = match async { torrents::Qbit::open(&src.qbittorrent).await?.list().await }.await {
+        Ok(l) => l,
+        Err(e) => { for (tag, done) in wanted { if !done { news.insert(tag, TorrentNews::Progress(format!("Torrent en pause : {e}"))); } } return news; }
+    };
+    for (tag, done) in wanted {
+        if done { continue; }
+        let n = match list.iter().find(|t| torrents::has_tag(t, &tag)) {
+            None => TorrentNews::Failed("Torrent absent de qBittorrent".into()),
+            Some(t) => {
+                let st = t["state"].as_str().unwrap_or("");
+                if matches!(st, "error" | "missingFiles") { TorrentNews::Failed("qBittorrent signale une erreur sur ce torrent".into()) }
+                else if t["progress"].as_f64().unwrap_or(0.0) >= 1.0 && !matches!(st, "moving" | "checkingUP" | "checkingResumeData") {
+                    let (from, music) = (torrents::local_path(t["content_path"].as_str().unwrap_or(""), &src.torrent_path, &state.cfg.torrents_dir), state.music_dir.clone());
+                    let r = match from {
+                        Some(f) => tokio::task::spawn_blocking(move || torrents::import(&f, &music)).await.unwrap_or_else(|_| Err("Import interrompu".into())),
+                        None => Err("Torrent rangé hors du dossier prévu. Vérifie le dossier des torrents dans Réglages, Sources.".into()),
+                    };
+                    match r { Ok(files) => { tag_new_files(state, &files).await; TorrentNews::Imported(files.len()) } Err(e) => TorrentNews::Failed(e) }
+                } else {
+                    let pct = t["progress"].as_f64().unwrap_or(0.0) * 100.0;
+                    TorrentNews::Progress(match st {
+                        "metaDL" | "forcedMetaDL" => "Torrent : recherche de sources...".into(),
+                        "stalledDL" => format!("Torrent : {pct:.0} %, aucune source pour l'instant"),
+                        "pausedDL" | "stoppedDL" => format!("Torrent : {pct:.0} %, en pause dans qBittorrent"),
+                        _ => format!("Torrent : {pct:.0} %"),
+                    })
+                }
+            }
+        };
+        news.insert(tag, n);
+    }
+    news
+}
+
+async fn api_sources_search(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<SlskSearchReq>) -> Result<Json<serde_json::Value>, StatusCode> {
+    if get_username(&headers).is_empty() { return Err(StatusCode::UNAUTHORIZED); }
+    let src = state.sources.get();
+    let soulseek = async {
+        if !src.slskd.enabled() { return serde_json::Value::Null; }
+        match api_slskd_search(State(state.clone()), Json(SlskSearchReq { query: req.query.clone() })).await {
+            Ok(j) => j.0["results"].clone(), Err(_) => serde_json::json!({ "error": "Soulseek ne répond pas." }),
+        }
+    };
+    let tor = async {
+        if !src.torrents() { return serde_json::Value::Null; }
+        match torrents::search(&src.prowlarr, &req.query).await {
+            // Le lien reste ici : il peut contenir la clé Prowlarr.
+            Ok(l) => l.iter().map(|f| serde_json::json!({ "id": torrents::offer(f), "title": f.title, "indexer": f.indexer, "seeders": f.seeders, "size": f.size, "ext": if f.flac { "FLAC" } else { "AUDIO" } })).collect(),
+            Err(e) => serde_json::json!({ "error": e }),
+        }
+    };
+    let (s, t) = tokio::join!(soulseek, tor);
+    Ok(Json(serde_json::json!({ "soulseek": s, "torrents": t })))
+}
+
+#[derive(Deserialize)]
+struct TorrentReq { id: String }
+
+async fn api_torrent_download(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<TorrentReq>) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let user = get_username(&headers);
+    if user.is_empty() { return Err(upload_err(StatusCode::UNAUTHORIZED, "Connexion requise.")); }
+    let found = torrents::offered(&req.id).ok_or_else(|| upload_err(StatusCode::NOT_FOUND, "Ce résultat a expiré : relance la recherche."))?;
+    let _guard = state.enqueue_guard.lock().await;
+    let (tag, key) = start_torrent(&state.sources.get(), &found).await.map_err(|e| upload_err(StatusCode::BAD_GATEWAY, &e))?;
+    let mut inf = state.in_flight.lock().await;
+    inf.push(QueueItem {
+        id: format!("tor-{:016x}", rand::random::<u64>()), artist: found.indexer, title: found.title, playlist_id: None,
+        owner: Some(user.clone()), requesters: vec![user], status: "downloading".into(), detail: "Torrent : envoyé à qBittorrent".into(),
+        slsk_user: None, slsk_file: None, slsk_size: None, backups: Vec::new(), torrent_tag: Some(tag), source_key: key, attempts: 0, next_retry: 0, wait_since: 0,
+    });
+    write_private_json(&state.data_dir.join("inflight.json"), &*inf).map_err(|c| upload_err(c, "Écriture impossible."))?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+/// Reconnaissance d'un extrait du micro par une commande externe choisie par l'administrateur.
+/// Appel : `<commande> <fichier>` ; réponse JSON `{found, title, artist, album, cover}`.
+async fn api_recognize(State(state): State<AppState>, body: Bytes) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let bad = |m| upload_err(StatusCode::BAD_GATEWAY, m);
+    let command = state.cfg.recognize_command.clone().ok_or_else(|| upload_err(StatusCode::NOT_FOUND, "Reconnaissance éteinte."))?;
+    let file = state.data_dir.join(format!("extrait-{:016x}", rand::random::<u64>()));
+    tokio::fs::write(&file, &body).await.map_err(|_| bad("Écriture impossible."))?;
+    let mut cmd = sources::command(&command);
+    let out = tokio::time::timeout(Duration::from_secs(40), cmd.arg(&file).output()).await;
+    let _ = fs::remove_file(&file);
+    let out = out.ok().and_then(Result::ok).filter(|o| o.status.success()).ok_or_else(|| bad("La reconnaissance n'a pas répondu."))?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|_| bad("Réponse de la reconnaissance illisible."))?;
+    let text = |k: &str| v[k].as_str().unwrap_or("").chars().take(300).collect::<String>();
+    let (title, artist) = (text("title"), text("artist"));
+    if v["found"].as_bool() != Some(true) || title.is_empty() { return Ok(Json(serde_json::json!({ "found": false }))); }
+    let local = all_library_songs(&state).await.ok().and_then(|s| match_local_song(&s, &artist, &title));
+    Ok(Json(serde_json::json!({ "found": true, "title": title, "artist": artist, "album": text("album"), "cover": Some(text("cover")).filter(|c| c.starts_with("https://")), "localId": local })))
 }
 
 async fn import_watcher(state: AppState) {
@@ -3756,7 +3930,7 @@ async fn import_watcher(state: AppState) {
         if let Some(tok) = &slsk_tok {
             if let Ok(resp) = state
                 .http
-                .get(format!("{}/api/v0/transfers/downloads", state.cfg.slskd.url))
+                .get(format!("{}/api/v0/transfers/downloads", state.sources.get().slskd.url))
                 .slsk_auth(tok)
                 .send()
                 .await
@@ -3777,6 +3951,8 @@ async fn import_watcher(state: AppState) {
             }
         }
 
+        let torrent_news = follow_torrents(&state).await;
+
         let local_songs = match all_library_songs(&state).await {
             Ok(songs) => songs,
             Err(_) => continue,
@@ -3785,6 +3961,7 @@ async fn import_watcher(state: AppState) {
         let mut finished_items = Vec::new();
         let mut requeue_items = Vec::new();
         let mut need_scan = false;
+        let mut fresh_torrent = false;
         {
             let mut inf = state.in_flight.lock().await;
             let mut i = 0;
@@ -3813,6 +3990,7 @@ async fn import_watcher(state: AppState) {
                         it.slsk_file = None;
                         it.slsk_size = None;
                         it.backups.clear();
+                        it.torrent_tag = None;
                         if requeue_items.iter().any(|r: &QueueItem| r.id == it.id) || inf.iter().any(|r| r.id == it.id) {
                             continue; // doublon du même travail : un seul suffit
                         }
@@ -3830,6 +4008,32 @@ async fn import_watcher(state: AppState) {
                     }
                 } else {
                     inf[i].wait_since = 0;
+                }
+
+                if let Some(tag) = inf[i].torrent_tag.clone() {
+                    match torrent_news.get(&tag) {
+                        Some(TorrentNews::Progress(text)) => inf[i].detail = text.clone(),
+                        Some(TorrentNews::Imported(n)) => {
+                            need_scan = true; fresh_torrent = true;
+                            if inf[i].id.starts_with("tor-") {
+                                let mut it = inf.remove(i);
+                                (it.status, it.detail) = if *n > 0 { ("done".into(), format!("{n} titre{} ajouté{} à la bibliothèque", if *n > 1 { "s" } else { "" }, if *n > 1 { "s" } else { "" })) }
+                                    else { ("failed".into(), "Aucun nouveau fichier audio dans ce torrent".into()) };
+                                finished_items.push(it);
+                                continue;
+                            }
+                            inf[i].detail = "Torrent terminé, indexation Navidrome...".into();
+                        }
+                        Some(TorrentNews::Failed(text)) => {
+                            let mut it = inf.remove(i);
+                            it.status = "failed".into(); it.detail = text.clone();
+                            finished_items.push(it);
+                            continue;
+                        }
+                        None => {}
+                    }
+                    i += 1;
+                    continue;
                 }
 
                 let (Some(u), Some(fnm)) = (inf[i].slsk_user.clone(), inf[i].slsk_file.clone()) else {
@@ -3851,7 +4055,7 @@ async fn import_watcher(state: AppState) {
                                 let next_cand = inf[i].backups.remove(0);
                                 let url = format!(
                                     "{}/api/v0/transfers/downloads/{}",
-                                    state.cfg.slskd.url,
+                                    state.sources.get().slskd.url,
                                     urlencoding::encode(&next_cand.user)
                                 );
                                 if state
@@ -3897,7 +4101,7 @@ async fn import_watcher(state: AppState) {
             save_inflight_disk(&state.data_dir, &inf);
         }
 
-        if need_scan && last_scan.map_or(true, |last| last.elapsed() >= Duration::from_secs(60)) {
+        if need_scan && (fresh_torrent || last_scan.is_none_or(|last| last.elapsed() >= Duration::from_secs(60))) {
             let late = collect_slskd_files(&state).await;
             tag_new_files(&state, &late).await;
             if subsonic_get(&state, "startScan.view", &[]).await.is_ok() {
@@ -3917,7 +4121,7 @@ async fn import_watcher(state: AppState) {
             let mut delivered = Vec::new();
             let mut retry = Vec::new();
             for mut item in finished_items {
-                if item.status == "done" {
+                if item.status == "done" && !item.id.starts_with("tor-") {
                     let result = match_local_ready(&local_songs, &item.artist, &item.title);
                     let owners = match result { Some(id) => deliver_request(&state, &item, &id).await.ok(), None => None };
                     if let Some(owners) = owners { item.owner = owners.first().cloned(); item.requesters = owners; } else {
@@ -4094,7 +4298,9 @@ async fn main() {
         Ok(a) => Arc::new(a),
         Err(e) => { eprintln!("Comptes illisibles : {e}"); std::process::exit(2); }
     };
+    let sources = match settings::Store::open(&cfg) { Ok(s) => Arc::new(s), Err(e) => { eprintln!("{e}"); std::process::exit(2); } };
     let state = AppState {
+        sources,
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
             .build()
@@ -4124,18 +4330,17 @@ async fn main() {
 
     recover_personal_requests(&state).await.expect("récupération des demandes impossible");
     tokio::spawn(nav_identity::keep_service_account(state.nav_identity.clone().unwrap(), cfg.nav_service_user.clone()));
-    if cfg.downloads_enabled() {
-        tokio::spawn(search_worker(state.clone()));
-        tokio::spawn(auto_retry_worker(state.clone()));
-        tokio::spawn(import_watcher(state.clone()));
-    }
+    tokio::spawn(search_worker(state.clone()));
+    tokio::spawn(auto_retry_worker(state.clone()));
+    tokio::spawn(import_watcher(state.clone()));
 
-    let mut app = Router::new()
+    let app = Router::new()
         .route("/", get(index_html))
         .route("/login", get(login_html))
         .route("/healthz", get(healthz))
         .merge(auth::routes())
         .route("/logo.png", get(logo_png))
+        .route("/logo-petit.png", get(logo_small_png))
         .route("/manifest.json", get(manifest_json))
         .route("/sw.js", get(sw_js))
         .route("/offline.js", get(offline_js))
@@ -4185,22 +4390,20 @@ async fn main() {
         .route("/api/queue/retry-failed", post(api_queue_retry_failed))
         .route("/api/queue/retry/:id", post(api_queue_retry_one))
         .route("/api/queue/cancel/:id", post(api_queue_cancel))
-        .route("/api/queue/clear-history", post(api_queue_clear_history));
-    // Un module éteint n'a aucune route : rien à protéger, rien à appeler.
-    if cfg.downloads_enabled() {
-        app = app.route("/api/catalog/queue-tracks", post(api_catalog_queue_tracks));
-    }
-    if cfg.slskd.enabled() {
-        app = app.route("/api/slskd/search", post(api_slskd_search))
-            .route("/api/slskd/download", post(api_slskd_download));
-    }
-    if cfg.podcasts.enabled() {
-        app = app.route("/api/podcast/feed", get(api_podcast_feed))
-            .route("/api/podcast/download", post(api_podcast_download))
-            .route("/api/podcasts", get(api_podcasts))
-            .route("/api/podcast-cover/:item_id", get(api_podcast_cover))
-            .route("/api/podcast-stream/:item_id/:ino", get(api_podcast_stream));
-    }
+        .route("/api/queue/clear-history", post(api_queue_clear_history))
+        .route("/api/catalog/queue-tracks", post(api_catalog_queue_tracks))
+        .route("/api/slskd/search", post(api_slskd_search))
+        .route("/api/slskd/download", post(api_slskd_download))
+        .route("/api/sources/search", post(api_sources_search))
+        .route("/api/torrents/download", post(api_torrent_download))
+        .route("/api/recognize", post(api_recognize).layer(DefaultBodyLimit::max(5 * 1024 * 1024)))
+        .route("/api/podcast/feed", get(api_podcast_feed))
+        .route("/api/podcast/download", post(api_podcast_download))
+        .route("/api/podcasts", get(api_podcasts))
+        .route("/api/podcast-cover/:item_id", get(api_podcast_cover))
+        .route("/api/podcast-stream/:item_id/:ino", get(api_podcast_stream))
+        .route("/api/admin/sources", get(settings::show).post(settings::save))
+        .route("/api/admin/sources/test", post(settings::test));
     let app = app.layer(middleware::from_fn_with_state(state.clone(), auth::guard)).with_state(state);
 
     let listener = match tokio::net::TcpListener::bind(cfg.listen).await {
@@ -4218,7 +4421,7 @@ mod device_isolation_tests {
 
     pub fn test_state() -> AppState {
         AppState {
-            http: reqwest::Client::new(), cfg: Arc::new(config::Config::for_tests()), auth: Arc::new(auth::Auth::for_tests()), nav_identity: None,
+            http: reqwest::Client::new(), cfg: Arc::new(config::Config::for_tests()), sources: Arc::new(settings::Store::for_tests()), auth: Arc::new(auth::Auth::for_tests()), nav_identity: None,
             abs_token: Arc::new(RwLock::new(None)), slskd_token: Arc::new(RwLock::new(None)),
             data_dir: PathBuf::new(), music_dir: PathBuf::new(),
             queue: Arc::new(Mutex::new(VecDeque::new())), current_item: Arc::new(RwLock::new(None)),
@@ -4293,7 +4496,7 @@ mod device_isolation_tests {
     fn fixture_item(id: &str, owner: Option<&str>) -> QueueItem {
         QueueItem { id:id.into(), artist:"Artist".into(), title:"Title".into(), playlist_id:None,
             owner:owner.map(str::to_owned), requesters:owner.map(|u| vec![u.to_owned()]).unwrap_or_default(), status:"queued".into(), detail:String::new(), slsk_user:None,
-            slsk_file:None, slsk_size:None, backups: Vec::new(), attempts: 0, next_retry: 0, wait_since: 0 }
+            slsk_file:None, slsk_size:None, backups: Vec::new(), torrent_tag: None, source_key: None, attempts: 0, next_retry: 0, wait_since: 0 }
     }
     #[tokio::test]
     async fn queue_visibility_and_cancel_are_scoped_to_owner() {
@@ -4483,9 +4686,9 @@ mod upload_integration_tests {
         fs::create_dir_all(&d).unwrap();
         d
     }
-    fn state_in(music: &PathBuf, limits: upload::Limits) -> AppState {
+    fn state_in(music: &StdPath, limits: upload::Limits) -> AppState {
         let mut s = device_isolation_tests::test_state();
-        s.music_dir = music.clone();
+        s.music_dir = music.to_path_buf();
         s.uploads = Arc::new(upload::UploadGuard::new(limits, None));
         s
     }

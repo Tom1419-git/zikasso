@@ -8,7 +8,7 @@ self.addEventListener('install', event => event.waitUntil((async () => {
   const html = await shell.clone().text();
   if (!html.includes(MARK)) throw new Error('Unexpected offline app shell');
   await cache.put('/',shell);
-  for (const [path,type] of [['/offline.js','javascript'], ['/ui.js','javascript'], ['/ui.css','css'], ['/logo.png','image/'], ['/manifest.json','json']]) {
+  for (const [path,type] of [['/offline.js','javascript'], ['/ui.js','javascript'], ['/ui.css','css'], ['/logo.png','image/'], ['/logo-petit.png','image/'], ['/manifest.json','json']]) {
     const response = await fetch(path,{cache:'no-store',redirect:'error'});
     if (!response.ok || !(response.headers.get('content-type') || '').includes(type)) throw new Error('Offline shell unavailable');
     await cache.put(path,response);
@@ -37,7 +37,7 @@ self.addEventListener('fetch', event => {
         return (await (await caches.open(SHELL)).match('/')) || Response.error();
       }
     })());
-  } else if (['/offline.js','/ui.js','/ui.css','/logo.png','/manifest.json'].includes(url.pathname)) {
+  } else if (['/offline.js','/ui.js','/ui.css','/logo.png','/logo-petit.png','/manifest.json'].includes(url.pathname)) {
     event.respondWith((async () => {
       try { return await fetch(event.request); }
       catch { return (await (await caches.open(SHELL)).match(url.pathname)) || Response.error(); }

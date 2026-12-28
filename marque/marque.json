@@ -3,13 +3,16 @@
   "slug": "zikasso",
   "phrase": "Serveur de musique à héberger chez soi, avec Navidrome",
   "couleurs": {
-    "fond": "#0e1322",
-    "cote": "#141a2e",
-    "carte": "#1b2239",
-    "relief": "#222b45",
-    "survol": "#2b3554",
-    "accent": "#ff7a5c",
-    "sur_accent": "#24100a",
-    "accent_clair": "#b83a1d"
+    "fond": "#150e1c",
+    "cote": "#1d1426",
+    "carte": "#261a32",
+    "relief": "#30223f",
+    "survol": "#3b2b4d",
+    "accent": "#ff7aa3",
+    "sur_accent": "#2b0817",
+    "accent_clair": "#b3245a",
+    "facette_1": "#ffcf3f",
+    "facette_2": "#ff5d8f",
+    "facette_3": "#3dd6c4"
   }
 }

@@ -43,6 +43,10 @@ pub struct Config {
     pub oidc: Option<Oidc>,
     pub slskd: Service,
     pub podcasts: Service,
+    pub prowlarr: Service,
+    pub qbittorrent: Service,
+    pub torrents_dir: PathBuf,
+    pub recognize_command: Option<PathBuf>,
     pub source_command: Option<PathBuf>,
 }
 
@@ -124,7 +128,7 @@ impl Config {
             data_dir: read_or(get, "APP_DATA_DIR", "/data")?.into(),
             music_dir: read_or(get, "APP_MUSIC_DIR", "/music")?.into(),
             podcasts_dir: read_or(get, "APP_PODCASTS_DIR", "/podcasts")?.into(),
-            slskd_dir: read_or(get, "APP_SLSKD_DIR", "/downloads")?.into(),
+            slskd_dir: read_or(get, "APP_SLSKD_DIR", "/downloads/soulseek")?.into(),
             tagger: read_or(get, "APP_TAGGER", "/usr/local/share/serveur/tagger.py")?.into(),
             nav_socket: read_or(get, "APP_NAVIDROME_SOCKET", "/run/navidrome/navidrome.sock")?.into(),
             nav_service_user: read_or(get, "APP_NAVIDROME_ADMIN", "app-service")?,
@@ -134,17 +138,14 @@ impl Config {
             oidc,
             slskd: service(get, "APP_SLSKD")?,
             podcasts: service(get, "APP_AUDIOBOOKSHELF")?,
+            prowlarr: service(get, "APP_PROWLARR")?,
+            qbittorrent: service(get, "APP_QBITTORRENT")?,
+            torrents_dir: read_or(get, "APP_TORRENTS_DIR", "/downloads/torrents")?.into(),
+            recognize_command: Some(read(get, "APP_RECOGNIZE_COMMAND")?).filter(|c| !c.is_empty()).map(Into::into),
             source_command: if command.is_empty() { None } else { Some(command.into()) },
         })
     }
 
-    pub fn downloads_enabled(&self) -> bool { self.slskd.enabled() || self.source_command.is_some() }
-    pub fn features(&self) -> serde_json::Value {
-        serde_json::json!({
-            "downloads": self.downloads_enabled(), "soulseek": self.slskd.enabled(),
-            "podcasts": self.podcasts.enabled(), "catalog": self.external_metadata,
-        })
-    }
     #[cfg(test)]
     pub fn for_tests() -> Self { Self::parse(&|_| None).unwrap() }
 }
@@ -160,13 +161,13 @@ mod tests {
     #[test]
     fn downloads_and_podcasts_are_off_by_default() {
         let c = with(&[]).unwrap();
-        assert!(!c.downloads_enabled() && !c.podcasts.enabled() && c.oidc.is_none() && c.local_login);
+        assert!(!c.slskd.enabled() && !c.prowlarr.enabled() && !c.qbittorrent.enabled() && !c.podcasts.enabled() && c.oidc.is_none() && c.local_login);
         assert!(c.listen.ip().is_loopback());
     }
     #[test]
     fn incomplete_services_are_refused_with_a_clear_message() {
         assert!(with(&[("APP_SLSKD_URL", "http://slskd:5030")]).unwrap_err().contains("APP_SLSKD_API_KEY"));
-        assert!(with(&[("APP_SLSKD_URL", "http://slskd:5030/"), ("APP_SLSKD_API_KEY", "k")]).unwrap().downloads_enabled());
+        assert!(with(&[("APP_SLSKD_URL", "http://slskd:5030/"), ("APP_SLSKD_API_KEY", "k")]).unwrap().slskd.enabled());
         assert!(with(&[("APP_OIDC_ISSUER", "https://id.example.org"), ("APP_OIDC_CLIENT_ID", "x")]).is_err());
         assert!(with(&[("APP_LOCAL_LOGIN", "false")]).is_err());
         assert!(with(&[("APP_PUBLIC_URL", "https://example.org/musique")]).is_err());
