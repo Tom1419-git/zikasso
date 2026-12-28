@@ -378,7 +378,7 @@ body.idle .p-now { cursor:default; pointer-events:none; }
   .toast-wrap { align-items:stretch; }
   .panelbox { padding:2px 14px; } .stat-grid { grid-template-columns:repeat(3, 1fr); gap:8px; } .stat-card { padding:14px 12px; } .stat-val { font-size:1.5rem; } .stat-label { font-size:.8rem; }
   .src { padding:16px 14px; }
-  .pl-actions .btn-primary { min-height:46px; }
+  .pl-actions { gap:6px; } .pl-actions .btn-primary { min-height:46px; padding:0 17px; } .pl-actions .act { width:clamp(40px,11.6vw,44px); height:clamp(40px,11.6vw,44px); }
   .player { background:color-mix(in srgb, var(--tint) 34%, var(--bg-elev)); }
 }
 @media (pointer:coarse) { .card-play { display:none; } }

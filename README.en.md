@@ -17,7 +17,7 @@ Zikasso turns a music folder into a real listening service, at home, for you and
 
 It is for you if you have a machine that stays on (an old PC, a NAS, a server) and want to keep your music at home. [Navidrome](https://www.navidrome.org) manages the library behind the scenes; Zikasso does the rest.
 
-<img src="docs/images/accueil.webp" width="100%" alt="The Zikasso home page on a computer and the player on a phone">
+<img src="docs/images/home.webp" width="100%" alt="The Zikasso home page on a computer and the player on a phone">
 
 <div align="center">
 
@@ -30,32 +30,41 @@ It is for you if you have a machine that stays on (an old PC, a NAS, a server) a
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/lecture.webp" alt="The full-screen player with synced lyrics">
+<img src="docs/images/player.webp" alt="The full-screen player with synced lyrics">
 <h3>Listen</h3>
-Personal mix, queue, crossfade, equaliser, scrolling lyrics, sleep timer, and playback that moves from one device to another.
+Favourites, personal mix, radio from any track, queue, crossfade, equaliser, scrolling lyrics, sleep timer, and playback that moves from one device to another.
 </td>
 <td width="50%" valign="top">
-<img src="docs/images/themes.webp" alt="The home page in the light theme and the Nord theme">
+<img src="docs/images/themes-en.webp" alt="The home page in the light theme and the Nord theme">
 <h3>Your style</h3>
-Nine themes, colours that follow the cover art, and playlists with their own picture.
+Nine themes, colours that follow the cover art, playlists with their own picture. In English or French, as each person prefers.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/images/premier-demarrage.webp" alt="Creating the first account">
+<img src="docs/images/first-start.webp" alt="Creating the first account">
 <h3>Together</h3>
 Simple accounts created in the app, or your own SSO: Authentik, Authelia, Keycloak or any other OpenID Connect provider.
 </td>
 <td width="50%" valign="top">
-<img src="docs/images/sources.webp" alt="The Sources page with a connection test">
+<img src="docs/images/sources-en.webp" alt="The Sources page with a connection test">
 <h3>Grow</h3>
 File uploads, playlist imports and, if you want them, your own slskd, Prowlarr and qBittorrent. All of this is off by default.
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/share.webp" alt="The window for sharing a playlist">
+<h3>Share</h3>
+A playlist for several people, to listen or to edit. Or a link with an end date that you can cut off at any time.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/year.webp" alt="The yearly recap with listening hours">
+<h3>Your year</h3>
+Your artists, your tracks and your listening hours. Everyone sees their own, and nobody else's.
+</td>
+</tr>
 </table>
-
-> [!NOTE]
-> The interface is in French for now. English is on its way.
 
 ## Install
 
@@ -158,7 +167,7 @@ Your tracks appear as the folder is scanned. Create accounts for other people in
 
 ## On your phone
 
-<img src="docs/images/telephone.webp" width="100%" alt="Four phone screens: home, playlist, player and search">
+<img src="docs/images/phone.webp" width="100%" alt="Four phone screens: home, playlist, player and search">
 
 Zikasso is a web application: there is nothing to look for in an app store. Once it is served over HTTPS, add it to your home screen from the share menu (iPhone) or the browser menu (Android). Offline mode needs HTTPS too.
 
@@ -232,6 +241,8 @@ Start with `docker compose logs --tail 50 zikasso navidrome`.
 - Passwords are stored as Argon2 hashes. The tools' keys are never displayed or sent back to the browser.
 - Navidrome has no open port. Both containers run without administrator rights, on a read-only file system.
 - Zikasso installs its own Navidrome. If you already have one it is left alone, but its accounts and playlists are not imported.
+- A share link requires an account. The administrator can allow listening without one, which is off by default: make sure you have the right to do so for that music.
+- Radio and the yearly recap are computed at home, from your own library. Hours are counted from the day you install Zikasso.
 - Uploads accept MP3, FLAC and M4A.
 - To listen away from home, use an HTTPS proxy or a VPN. Do not expose port 4534 directly to the Internet.
 - Found a vulnerability? Read [SECURITY.md](SECURITY.md).
@@ -240,9 +251,9 @@ Start with `docker compose logs --tail 50 zikasso navidrome`.
 
 **Every day.** Zikasso comes from a personal application used daily by several people, on computers and phones. Playback, crossfade, equaliser, lyrics, playlists, imports and offline mode come from it.
 
-**Written for this version.** Accounts, built-in SSO, the Sources page, favourites and the Docker installation are new. They are tested automatically on every change, on 64-bit Linux: fresh install, accounts, uploading and playing a track, favourites, backup and restore, SSO with a real Keycloak, connection to the real slskd, Prowlarr and qBittorrent. Searching and importing from those three tools is tested with simulated services.
+**Written for this version.** Accounts, built-in SSO, the Sources page, favourites, sharing, radio, the yearly recap, English and the Docker installation are new. They are tested automatically on every change, on 64-bit Linux: fresh install, accounts, uploading and playing a track, favourites, sharing, backup and restore, SSO with a real Keycloak, connection to the real slskd, Prowlarr and qBittorrent. Searching and importing from those three tools is tested with simulated services.
 
-**Left to try.** Raspberry Pi and other ARM machines, Docker on Windows or Mac, SSO with Authentik and Authelia. Your feedback is welcome.
+**Left to try.** Raspberry Pi and other ARM machines, Docker on Windows or Mac, SSO with Authentik and Authelia, the AI-guided installation, and this exact version on a real iPhone, a real Android phone and over AirPlay. Your feedback is welcome.
 
 ## Licence and credits
 

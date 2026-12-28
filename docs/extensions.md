@@ -44,3 +44,10 @@ services:
 ```
 
 Le programme doit être exécutable (`chmod +x`). Utilise seulement des commandes auxquelles tu fais confiance : elles peuvent lire et modifier ta bibliothèque.
+
+## Changer un texte, le nom ou les couleurs
+
+- L'interface est écrite en français. Sa version anglaise est fabriquée à la construction, à partir de `langues/en.json`. `python3 tests/textes.py` signale tout texte sans traduction.
+- Le nom, les couleurs et les logos sont dans `marque/`. `logo-masque.png` est l'icône d'Android : garde le dessin au centre, car ses bords sont rognés.
+
+Reconstruis ensuite l'image avec `docker compose up -d --build`.

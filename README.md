@@ -32,12 +32,12 @@ C'est pour toi si tu as une machine qui reste allumée (vieux PC, NAS, serveur) 
 <td width="50%" valign="top">
 <img src="docs/images/lecture.webp" alt="Le lecteur en plein écran avec les paroles synchronisées">
 <h3>Écouter</h3>
-Mix personnel, file d'attente, fondu enchaîné, égaliseur, paroles qui défilent, minuteur, et passage de la lecture d'un appareil à l'autre.
+Favoris, mix personnel, radio à partir d'un titre, file d'attente, fondu enchaîné, égaliseur, paroles qui défilent, minuteur, et passage de la lecture d'un appareil à l'autre.
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/themes.webp" alt="L'accueil en thème clair et en thème Nord">
 <h3>À ton goût</h3>
-Neuf thèmes, des couleurs qui suivent la pochette, et des playlists avec leur propre image.
+Neuf thèmes, des couleurs qui suivent la pochette, des playlists avec leur propre image. En français ou en anglais, au choix de chacun.
 </td>
 </tr>
 <tr>
@@ -50,6 +50,18 @@ Des comptes simples, créés dans l'appli, ou ton SSO : Authentik, Authelia, Key
 <img src="docs/images/sources.webp" alt="La page Sources, avec un test de connexion">
 <h3>Enrichir</h3>
 Envoi de fichiers, import de playlists et, si tu le veux, tes propres slskd, Prowlarr et qBittorrent. Tout cela est éteint au départ.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/images/partager.webp" alt="La fenêtre de partage d'une playlist">
+<h3>Partager</h3>
+Une playlist à plusieurs, en écoute ou en modification. Ou un lien avec une date de fin, que tu coupes quand tu veux.
+</td>
+<td width="50%" valign="top">
+<img src="docs/images/annee.webp" alt="Le récapitulatif de l'année, avec les heures d'écoute">
+<h3>Ton année</h3>
+Tes artistes, tes titres et tes heures d'écoute. Chacun voit le sien, et personne d'autre.
 </td>
 </tr>
 </table>
@@ -229,6 +241,8 @@ Premier réflexe : `docker compose logs --tail 50 zikasso navidrome`.
 - Les mots de passe sont enregistrés sous forme d'empreinte Argon2. Les clés des outils ne sont ni affichées, ni renvoyées au navigateur.
 - Navidrome n'a aucun port ouvert. Les deux conteneurs tournent sans droits d'administrateur, avec un système de fichiers en lecture seule.
 - Zikasso installe son propre Navidrome. Si tu en as déjà un, il n'est pas touché, mais ses comptes et ses playlists ne sont pas repris.
+- Un lien de partage demande un compte. L'administrateur peut autoriser l'écoute sans compte, éteinte au départ : à toi de vérifier que tu en as le droit pour cette musique.
+- La radio et le récapitulatif sont calculés chez toi, à partir de ta bibliothèque. Les heures sont comptées à partir de l'installation.
 - L'envoi accepte MP3, FLAC et M4A.
 - Pour écouter hors de chez toi, passe par un proxy HTTPS ou un VPN. N'expose pas le port 4534 directement sur Internet.
 - Une faille à signaler ? Lis [SECURITY.md](SECURITY.md).
@@ -237,9 +251,9 @@ Premier réflexe : `docker compose logs --tail 50 zikasso navidrome`.
 
 **Au quotidien.** Zikasso vient d'une application personnelle utilisée chaque jour, à plusieurs, sur ordinateur et téléphone. La lecture, le fondu, l'égaliseur, les paroles, les playlists, les imports et le mode hors ligne en sont repris.
 
-**Écrit pour cette version.** Les comptes, le SSO intégré, la page Sources, les favoris et l'installation Docker sont nouveaux. Ils sont testés automatiquement à chaque changement, sur Linux 64 bits : installation neuve, comptes, envoi et lecture d'un titre, favoris, sauvegarde et restauration, SSO avec un vrai Keycloak, connexion aux vrais slskd, Prowlarr et qBittorrent. La recherche et l'import depuis ces trois outils sont testés avec des services simulés.
+**Écrit pour cette version.** Les comptes, le SSO intégré, la page Sources, les favoris, le partage, la radio, le récapitulatif, l'anglais et l'installation Docker sont nouveaux. Ils sont testés automatiquement à chaque changement, sur Linux 64 bits : installation neuve, comptes, envoi et lecture d'un titre, favoris, partage, sauvegarde et restauration, SSO avec un vrai Keycloak, connexion aux vrais slskd, Prowlarr et qBittorrent. La recherche et l'import depuis ces trois outils sont testés avec des services simulés.
 
-**Reste à essayer.** Raspberry Pi et autres machines ARM, Docker sur Windows ou Mac, SSO avec Authentik et Authelia. Ton retour est le bienvenu.
+**Reste à essayer.** Raspberry Pi et autres machines ARM, Docker sur Windows ou Mac, SSO avec Authentik et Authelia, l'installation guidée par une IA, et cette version précise sur un vrai iPhone, un vrai Android et en AirPlay. Ton retour est le bienvenu.
 
 ## Licence et mentions
 

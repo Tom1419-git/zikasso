@@ -44,3 +44,10 @@ services:
 ```
 
 The program must be executable (`chmod +x`). Only use commands you trust: they can read and change your library.
+
+## Change a text, the name or the colours
+
+- The interface is written in French. Its English version is made at build time from `langues/en.json`. `python3 tests/textes.py` reports any text without a translation.
+- The name, colours and logos are in `marque/`. `logo-masque.png` is the Android icon: keep the drawing in the centre, because its edges are cropped.
+
+Then rebuild the image with `docker compose up -d --build`.
