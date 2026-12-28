@@ -9,40 +9,60 @@
   <link rel="icon" type="image/png" href="/logo-petit.png" />
   <link rel="apple-touch-icon" href="/logo.png" />
   <title>@@NOM@@ : connexion</title>
+  <script>
+    // Même apparence que l'application, si la personne l'a déjà réglée.
+    try { const l = JSON.parse(localStorage.getItem('app_look')) || {}; if (l.mode === 'light' || (l.mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) document.documentElement.className = 'clair'; } catch {}
+  </script>
   <style>
+    @font-face { font-family: "Titre"; src: url(/polices/titre.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
+    @font-face { font-family: "Texte"; src: url(/polices/texte.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
+    :root { color-scheme: dark; --bg: @@FOND@@; --card: @@CARTE@@; --text: #f6f3f8; --muted: #b3a9bc; --line: #ffffff2e; --accent: @@ACCENT@@; --on: @@SUR_ACCENT@@; --second: @@SURVOL@@; --bad: #47202a; --badt: #ffd0d6; }
+    :root.clair { color-scheme: light; --bg: #fff; --card: #f6f3f8; --text: #1b1424; --muted: #665c70; --line: #1b142433; --accent: @@ACCENT_CLAIR@@; --on: #fff; --second: #ece7f0; --bad: #fde4e8; --badt: #8d1a2f; }
     * { box-sizing: border-box; margin: 0; }
     [hidden] { display: none !important; }
-    body { min-height: 100dvh; display: grid; place-items: center; padding: 24px 18px; background: @@FOND@@; color: #f4f6f7; font: 16px/1.5 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body::before { content: ""; position: fixed; inset: 0 0 auto; height: 6px; background: linear-gradient(125deg, @@FACETTE_1@@ 0 34%, @@FACETTE_2@@ 34% 67%, @@FACETTE_3@@ 67%); }
-    main { width: 100%; max-width: 380px; }
-    header { display: flex; align-items: center; gap: 12px; margin-bottom: 28px; font-weight: 750; font-size: 1.3rem; }
+    body { min-height: 100dvh; display: grid; grid-template-columns: 1.1fr 1fr; background: var(--bg); color: var(--text); font: 16px/1.5 "Texte", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+    .art { position: relative; overflow: hidden; background: @@COTE@@; color: #fff; display: flex; align-items: flex-end; padding: 44px 48px; }
+    .art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .art p { position: relative; max-width: 9ch; font: 780 clamp(2.4rem, 4.6vw, 4.4rem)/.96 "Titre", sans-serif; letter-spacing: -.05em; }
+    main { width: 100%; max-width: 440px; margin: auto; padding: 32px 28px; }
+    header { display: flex; align-items: center; gap: 12px; margin-bottom: 40px; font: 760 1.6rem "Titre", sans-serif; letter-spacing: -.04em; }
     header img { width: 44px; height: 44px; border-radius: 11px; }
-    h1 { font-size: 1.55rem; line-height: 1.25; margin-bottom: 6px; }
-    p { color: #a3adb3; }
-    form { display: grid; gap: 14px; margin-top: 22px; }
-    label { display: grid; gap: 6px; font-size: .9rem; font-weight: 600; }
-    input { width: 100%; height: 48px; padding: 0 14px; border-radius: 10px; border: 1px solid #3a454b; background: @@CARTE@@; color: inherit; font: inherit; }
-    small { color: #a3adb3; font-weight: 400; }
-    button, .sso { display: grid; place-items: center; width: 100%; min-height: 48px; padding: 8px 14px; border: 0; border-radius: 10px; background: @@ACCENT@@; color: @@SUR_ACCENT@@; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+    h1 { font: 740 2.3rem/1.08 "Titre", sans-serif; letter-spacing: -.04em; margin-bottom: 10px; }
+    main p { color: var(--muted); }
+    form { display: grid; gap: 16px; margin-top: 26px; }
+    label { display: grid; gap: 6px; font-size: .94rem; font-weight: 600; }
+    input { width: 100%; height: 50px; padding: 0 15px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: inherit; font: inherit; }
+    small { color: var(--muted); font-weight: 400; }
+    button, .sso { display: grid; place-items: center; width: 100%; min-height: 50px; margin-top: 6px; padding: 8px 14px; border: 0; border-radius: 999px; background: var(--accent); color: var(--on); font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; transition: transform .1s; }
+    button:active { transform: scale(.98); }
     button:disabled { opacity: .6; cursor: progress; }
-    .sso.second { background: @@SURVOL@@; color: #f4f6f7; }
-    .or { display: flex; align-items: center; gap: 12px; margin: 18px 0; color: #a3adb3; font-size: .88rem; }
-    .or::before, .or::after { content: ""; flex: 1; height: 1px; background: #2b3439; }
-    #error { margin-top: 18px; padding: 12px 14px; border-radius: 10px; background: #3b1a1d; color: #ffc9cb; }
-    :focus-visible { outline: 2px solid @@ACCENT@@; outline-offset: 2px; }
-    @media (prefers-color-scheme: light) {
-      body { background: #fff; color: #14191c; } p, small, .or { color: #5a656c; }
-      input { background: #f6f8f8; border-color: #aab4b9; } .sso.second { background: #e4e8ea; color: #14191c; }
-      button, .sso { background: @@ACCENT_CLAIR@@; color: #fff; } .or::before, .or::after { background: #d5dbde; }
-      #error { background: #fde8e8; color: #8d1a1f; } :focus-visible { outline-color: @@ACCENT_CLAIR@@; }
+    .sso.second { background: var(--second); color: var(--text); }
+    .or { display: flex; align-items: center; gap: 12px; margin: 18px 0; color: var(--muted); font-size: .9rem; }
+    .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    #error { margin-top: 18px; padding: 12px 14px; border-radius: 12px; background: var(--bad); color: var(--badt); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    @media (max-width: 860px) {
+      body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+      .art { min-height: 22dvh; padding: 0; } .art p { display: none; }
+      main { margin: 0 auto; padding: 28px 22px 36px; } header { margin-bottom: 24px; } h1 { font-size: 2rem; }
     }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
 </head>
 <body>
+  <div class="art" aria-hidden="true">
+    <svg viewBox="0 0 800 1000" preserveAspectRatio="xMidYMin slice">
+      <path fill="@@FACETTE_1@@" d="M0 0h470L330 250 0 330z"/><path fill="@@FACETTE_2@@" d="M470 0h330v210L560 330 330 250z"/>
+      <path fill="@@FACETTE_2@@" d="M800 210v230L560 330z" /><path fill="#000" opacity=".28" d="M800 210v230L560 330z"/>
+      <path fill="@@FACETTE_3@@" d="M330 250l230 80-150 290-240-90z"/><path fill="#000" opacity=".25" d="M330 250L170 530 0 330z"/><path fill="@@FACETTE_1@@" opacity=".22" d="M330 250L170 530 0 330z"/>
+      <path fill="@@FACETTE_3@@" opacity=".34" d="M560 330l240 110v260L410 620z"/><path fill="@@FACETTE_2@@" opacity=".2" d="M0 330l170 200-170 170z"/>
+    </svg>
+    <p>Ta musique, chez toi.</p>
+  </div>
   <main>
     <header><img src="/logo.png" alt="" /><span>@@NOM@@</span></header>
     <h1 id="title">Connexion</h1>
-    <p id="intro">Chargement...</p>
+    <p id="intro">Un instant.</p>
     <div id="error" role="alert" hidden></div>
     <div id="ssoBox" style="margin-top:22px" hidden><a class="sso" id="sso" href="/api/auth/oidc/start"></a></div>
     <div class="or" id="or" hidden>ou</div>

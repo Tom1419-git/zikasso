@@ -6,6 +6,37 @@ const store = {
   set: (k, v) => { try { localStorage.setItem('app_' + k, JSON.stringify(v)); } catch {} },
 };
 
+/* ---------- Identité : facettes, vides, attente ---------- */
+const FACETS = `<svg class="fac" viewBox="0 0 800 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g stroke-width=".6">
+  <path style="fill:var(--f3)" d="M800 300H470l90-130 130 20z"/><path style="fill:color-mix(in srgb,var(--f3) 62%,#07060f)" d="M470 300l90-130-190 40-40 90z"/>
+  <path style="fill:var(--f2)" d="M520 0h280v120L690 190 560 170z"/><path style="fill:color-mix(in srgb,var(--f2) 72%,#07060f)" d="M800 120v180L690 190z"/>
+  <path style="fill:var(--f1)" d="M400 0h120l40 170-190 40z"/><path style="fill:color-mix(in srgb,var(--f1) 30%,var(--encre))" d="M400 0l-30 210-40 90H250L330 0z" opacity=".55"/></g></svg>`;
+const empty = (icon, title, text, action, small) => `<div class="empty ${small ? 'small' : ''}"><div class="empty-art">${FACETS}<span>${ic(icon)}</span></div><h3>${title}</h3>${text ? `<p>${text}</p>` : ''}${action || ''}</div>`;
+const many = (n, html) => Array.from({ length: n }, () => html).join('');
+const bar = (w, h, s) => `<i style="width:${w};height:${h}px;${s || ''}"></i>`;
+const skRows = n => many(n, `<div class="trk"><i class="trk-img"></i><div class="trk-txt">${bar('38%', 13)}${bar('22%', 11, 'margin-top:8px')}</div></div>`);
+const skCards = n => `<div class="grid">${many(n, `<div class="card"><i class="card-img"></i>${bar('70%', 13)}${bar('45%', 11, 'margin-top:8px')}</div>`)}</div>`;
+const skeleton = kind => `<div class="sk" role="status" aria-label="Chargement">${kind === 'cards' ? skCards(10) : kind === 'hero' ? `<div class="sk-hero"><i class="pl-cover"></i><div style="flex:1">${bar('90px', 13)}${bar('55%', 44, 'margin:14px 0')}${bar('35%', 14)}</div></div>${skRows(6)}` : skRows(8)}</div>`;
+const WAIT = '<span class="wait-dots" role="status" aria-label="Chargement"><i></i><i></i><i></i></span>';
+
+/* ---------- Fenêtre de saisie (remplace la boîte du navigateur) ---------- */
+function openFormModal(title, text, fields, okLabel, onOk) {
+  const box = document.getElementById('formModal');
+  box.innerHTML = `<form class="modal modal-sm"><div class="modal-hdr"><h3>${esc(title)}</h3></div><div class="modal-body" style="display:grid;gap:14px">${text ? `<p style="color:var(--muted)">${esc(text)}</p>` : ''}
+    ${fields.map(f => `<label class="field">${esc(f.label)}<input class="input" name="${f.name}" type="${f.type || 'text'}" ${f.min ? `minlength="${f.min}"` : ''} autocomplete="${f.type === 'password' ? 'new-password' : 'off'}" required />${f.help ? `<small>${esc(f.help)}</small>` : ''}</label>`).join('')}
+    </div><div class="modal-ftr"><button type="button" class="btn btn-ghost">Annuler</button><button class="btn btn-primary">${esc(okLabel)}</button></div></form>`;
+  const close = () => { box.classList.remove('open'); box.innerHTML = ''; };
+  box.onclick = e => { if (e.target === box) close(); };
+  box.querySelector('.btn-ghost').onclick = close;
+  box.firstChild.onsubmit = e => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); close(); onOk(v); };
+  box.classList.add('open');
+  box.querySelector('input')?.focus();
+}
+function openSheet(title, sub, acts) {
+  document.getElementById('trkSheetBody').innerHTML = `<div class="sheet-head"><div class="trk-txt"><div class="trk-t">${esc(title)}</div><div class="trk-s">${esc(sub)}</div></div></div>${acts.map(a => `<button class="sheet-act ${a[3] ? 'danger' : ''}" onclick="closeTrackSheet();${a[2]}"><span class="sheet-ico">${ic(a[0])}</span>${esc(a[1])}</button>`).join('')}`;
+  document.getElementById('trkSheet').classList.add('open');
+}
+
 /* ---------- Thèmes : un pour le jour, un pour la nuit ---------- */
 const THEMES = {
   dark: { defaut: '@@NOM@@', noir: 'Noir profond', nord: 'Nord', catppuccin: 'Catppuccin', rosepine: 'Rosé Pine', tokyo: 'Tokyo Night' },
@@ -84,15 +115,26 @@ function playContext() {
 }
 
 /* ---------- Accueil ---------- */
+const playAlbumNow = (artist, name) => {
+  const list = state.allLibrarySongs.filter(s => s.album === name && (s.displayAlbumArtist || s.artist) === artist).sort((a, b) => (a.discNumber || 1) - (b.discNumber || 1) || (a.track || 0) - (b.track || 0));
+  list.length ? playSongList(list, 0) : openAlbumByName(artist, name);
+};
 const albumCard = a => `<div class="card" role="button" tabindex="0" onclick="openAlbumByName(${jsArg(a.artist)},${jsArg(a.name)})">
-  <img class="card-img" src="${artUrl(a.coverArt || a.id)}" loading="lazy" alt="" /><div class="card-title">${esc(a.name)}</div><div class="card-sub">${esc(a.artist)}</div></div>`;
+  <img class="card-img" src="${artUrl(a.coverArt || a.id)}" loading="lazy" alt="" /><div class="card-title">${esc(a.name)}</div><div class="card-sub">${esc(a.artist)}</div>
+  <button class="card-play" onclick="event.stopPropagation();playAlbumNow(${jsArg(a.artist)},${jsArg(a.name)})" aria-label="Lire ${esc(a.name)}">${ic('play', 'f')}</button></div>`;
+async function playPlaylistNow(id) {
+  try { const p = await api('/api/playlist/' + encodeURIComponent(id)); p.entry?.length ? playSongList(p.entry, 0) : showToast('Cette playlist est vide'); }
+  catch { showToast('Cette playlist n\'a pas pu se charger'); }
+}
 const plCard = p => `<div class="card" role="button" tabindex="0" onclick="openPlaylist(${jsArg(p.id)})">
-  <img class="card-img" src="${esc(plCoverUrl(p))}" loading="lazy" alt="" /><div class="card-title">${esc(p.name)}</div><div class="card-sub">${p.songCount || 0} titres</div></div>`;
+  <img class="card-img" src="${esc(plCoverUrl(p))}" loading="lazy" alt="" /><div class="card-title">${esc(p.name)}</div><div class="card-sub">${plural(p.songCount || 0, 'titre')}</div>
+  ${p.songCount ? `<button class="card-play" onclick="event.stopPropagation();playPlaylistNow(${jsArg(p.id)})" aria-label="Lire ${esc(p.name)}">${ic('play', 'f')}</button>` : ''}</div>`;
+const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 function renderHome(banner) {
   const h = new Date().getHours();
   const hello = h < 5 ? 'Bonne nuit' : h < 18 ? 'Bonjour' : 'Bonsoir';
   const tiles = [], seen = new Set();
-  const push = (k, html) => { if (!seen.has(k) && tiles.length < 7) { seen.add(k); tiles.push(html); } };
+  const push = (k, html) => { if (!seen.has(k) && tiles.length < 8) { seen.add(k); tiles.push(html); } };
   const tile = (img, name, act) => `<button class="tile" onclick="${act}"><img src="${esc(img)}" alt="" /><span>${esc(name)}</span></button>`;
   for (const c of store.get('recent_' + state.user, [])) {
     if (c.type === 'playlist') { const p = state.playlists.find(x => x.id === c.id); if (p) push(c.k, tile(plCoverUrl(p), p.name, `openPlaylist(${jsArg(p.id)})`)); }
@@ -102,15 +144,48 @@ function renderHome(banner) {
   for (const a of state.homeAlbums) push('a' + a.artist + a.name, tile(artUrl(a.coverArt || a.id), a.name, `openAlbumByName(${jsArg(a.artist)},${jsArg(a.name)})`));
   const songs = state.homeSongs.slice(0, 12);
   setTL('home', songs, 'nd');
-  return `<h1>${hello}${state.user ? ', ' + esc(state.user) : ''}</h1>${banner}
-    <div class="tiles"><button class="tile" onclick="playPersonalMix()"><span class="lib-ico" style="display:grid">${ic('play', 'f')}</span><span>Mix pour toi</span></button>${tiles.join('')}</div>
-    ${songs.length || state.homeAlbums.length ? '' : `<div class="box" style="margin-top:20px"><strong>Ta bibliothèque est vide.</strong><p style="color:var(--muted);margin:6px 0 14px">Envoie des fichiers depuis cet appareil${state.isAdmin ? ', ou copie-les dans le dossier de musique du serveur' : ''}.</p><button class="btn btn-primary" onclick="state.importMode='upload';nav('import')">Ajouter de la musique</button></div>`}
+  const covers = [...new Set(state.homeAlbums.map(a => artUrl(a.coverArt || a.id)))];
+  const turn = new Date().getDate() % Math.max(1, covers.length), fan = covers.slice(turn).concat(covers.slice(0, turn)).slice(0, 3);
+  const full = songs.length || state.homeAlbums.length;
+  const hero = full
+    ? `<button class="hero" onclick="playPersonalMix()">${FACETS}<span><b>Mix pour toi</b><small>Tes écoutes et tes derniers ajouts, mélangés à chaque lancement.</small><em>${ic('play', 'f')} Écouter</em></span>${fan.length === 3 ? `<span class="fan">${fan.map(x => `<img src="${esc(x)}" alt="" />`).join('')}</span>` : ''}</button>`
+    : `<button class="hero" onclick="state.importMode='upload';nav('import')">${FACETS}<span><b>Pose ton premier disque</b><small>Envoie des fichiers depuis cet appareil${state.isAdmin ? ', ou copie-les dans le dossier de musique du serveur' : ''}.</small><em>${ic('plus')} Ajouter de la musique</em></span></button>`;
+  return `<h1>${hello}${state.user ? ', ' + esc(state.user) : ''}</h1>${banner}${hero}
+    ${tiles.length ? `<div class="tiles">${tiles.join('')}</div>` : ''}
     <h2><span>Tes playlists</span><button class="btn btn-ghost btn-sm" onclick="openPlaylistModal(null)">${ic('plus')} Créer</button></h2>
-    <div class="shelf">${state.playlists.map(plCard).join('') || '<p style="color:var(--muted);padding:12px">Crée ta première playlist ou importes-en une.</p>'}</div>
+    ${state.playlists.length ? `<div class="shelf">${state.playlists.map(plCard).join('')}</div>` : empty('queue', 'Aucune playlist pour l\'instant', 'Rassemble des titres, ou reprends une playlist Spotify ou Apple Music.', `<button class="btn btn-ghost btn-sm" onclick="nav('import')">Importer une playlist</button>`, true)}
     ${state.homeAlbums.length ? `<h2><span>Tes albums</span><button class="btn btn-ghost btn-sm" onclick="nav('albums')">Tout voir</button></h2><div class="shelf">${state.homeAlbums.slice(0, 20).map(albumCard).join('')}</div>` : ''}
     ${state.suggestedAlbums.length ? `<h2>À découvrir</h2><div class="shelf">${state.suggestedAlbums.map(a => `<div class="card" role="button" tabindex="0" onclick="openAlbum(${jsArg(a.id)})"><img class="card-img" src="${esc(a.cover)}" loading="lazy" alt="" /><div class="card-title">${esc(a.title)}</div><div class="card-sub">${esc(a.artist)}</div></div>`).join('')}</div>` : ''}
     ${songs.length ? `<h2><span>Derniers titres ajoutés</span><button class="btn btn-ghost btn-sm" onclick="nav('tracks')">Tout voir</button></h2><div class="trk-list">${songs.map((s, i) => trkRow('home', i)).join('')}</div>` : ''}`;
 }
+/* L'accueil s'affiche tout de suite, puis se met à jour si la bibliothèque a changé. */
+async function freshHome(serial) {
+  const sign = () => JSON.stringify([state.playlists, state.homeAlbums.length, state.homeSongs.map(s => s.id)]);
+  const before = sign();
+  await refreshPlaylists();
+  if (serial === viewSerial && sign() !== before) document.getElementById('mainView').innerHTML = renderHome('');
+}
+
+/* ---------- Recherche : page de départ ---------- */
+const recentSearches = () => store.get('searches_' + state.user, []);
+function rememberSearch(q) {
+  q = q.trim(); if (q.length < 3) return;
+  store.set('searches_' + state.user, [q, ...recentSearches().filter(x => x.toLowerCase() !== q.toLowerCase() && !q.toLowerCase().startsWith(x.toLowerCase()))].slice(0, 8));
+}
+const GENRE_LOOKS = ['--g:var(--f1)', '--g:var(--f2)', '--g:var(--f3)', '--g:color-mix(in srgb,var(--f2) 50%,var(--encre));--gt:#fff', '--g:color-mix(in srgb,var(--f3) 42%,var(--encre));--gt:#fff', '--g:color-mix(in srgb,var(--f1) 62%,var(--f2))'];
+function renderSearchStart() {
+  const box = document.getElementById('catRes');
+  if (!box || state.lastSearchQuery.trim()) return;
+  const m = new Map();
+  for (const s of state.allLibrarySongs) if (s.genre) { if (!m.has(s.genre)) m.set(s.genre, { n: 0, cover: artUrl(s.id) }); m.get(s.genre).n++; }
+  const genres = [...m].sort((a, b) => b[1].n - a[1].n).slice(0, 12), past = recentSearches();
+  const albums = [...state.homeAlbums].sort((a, b) => (a.id + new Date().getHours()).localeCompare(b.id) || 0).slice(0, 12);
+  box.innerHTML = `${past.length ? `<h2><span>Dernières recherches</span><button class="btn btn-ghost btn-sm" onclick="store.set('searches_'+state.user,[]);renderSearchStart()">Effacer</button></h2><div class="chips">${past.map(q => `<button class="chip" onclick="searchFor(${jsArg(q)})">${esc(q)}</button>`).join('')}</div>` : ''}
+    ${genres.length ? `<h2>Tes genres</h2><div class="genres">${genres.map(([g, d], i) => `<button class="genre" style="${GENRE_LOOKS[i % GENRE_LOOKS.length]}" onclick="openGenre(${jsArg(g)})"><b>${esc(g)}</b><small>${plural(d.n, 'titre')}</small><img src="${esc(d.cover)}" alt="" loading="lazy" /></button>`).join('')}</div>` : ''}
+    ${albums.length ? `<h2>À réécouter</h2><div class="shelf">${albums.map(albumCard).join('')}</div>` : ''}
+    ${!genres.length && !albums.length ? empty('search', 'Cherche un artiste, un album ou un titre', 'Les titres déjà dans ta bibliothèque se lisent tout de suite.') : ''}`;
+}
+function openGenre(g) { state.tracksFilter = g; nav('tracks'); }
 
 /* ---------- Bibliothèque : barre latérale et onglet du téléphone ---------- */
 const LIB_KINDS = { playlists: 'Playlists', albums: 'Albums', artists: 'Artistes' };
@@ -132,7 +207,7 @@ function libRows() {
   if (lib.kind === 'playlists') out = state.playlists.filter(p => ok(p.name)).map(p => row(`openPlaylist(${jsArg(p.id)})`, plCoverUrl(p), p.name, `Playlist · ${p.songCount || 0} titres`, state.view === 'playlist' && state.currentPlaylistObj?.id === p.id ? 'active' : '')).join('');
   else if (lib.kind === 'albums') out = state.homeAlbums.filter(a => ok(a.name + ' ' + a.artist)).map(a => row(`openAlbumByName(${jsArg(a.artist)},${jsArg(a.name)})`, artUrl(a.coverArt || a.id), a.name, a.artist)).join('');
   else out = libraryArtists().filter(a => ok(a.name)).map(a => row(`openLocalArtist(${jsArg(a.name)})`, a.cover, a.name, `Artiste · ${a.n} titre${a.n > 1 ? 's' : ''}`, 'round')).join('');
-  return out || `<p style="color:var(--muted);padding:14px 10px;font-size:.88rem">Rien ici pour l'instant.</p>`;
+  return out || `<p style="color:var(--muted);padding:14px 10px;font-size:.92rem">${lib.q ? 'Aucun résultat.' : "Rien ici pour l'instant."}</p>`;
 }
 const libChips = () => Object.entries(LIB_KINDS).map(([k, t]) => `<button class="chip ${lib.kind === k ? 'on' : ''}" onclick="setLibKind('${k}')">${t}</button>`).join('');
 function refreshLibrary() {
@@ -217,7 +292,7 @@ async function loadLyrics() {
   if (key && key === lyr.key) return;
   Object.assign(lyr, { key, lines: [], at: -1 });
   if (!cur || cur.type === 'podcast') return show('<p class="ly-empty">Lance un titre pour voir ses paroles.</p>');
-  show('<p class="ly-empty">Recherche des paroles...</p>');
+  show(`<p class="ly-empty">${WAIT}</p>`);
   try {
     const r = await api(`/api/lyrics?artist=${encodeURIComponent(cur.artist)}&title=${encodeURIComponent(cur.title)}&duration=${cur.duration || 0}`);
     if (lyr.key !== key) return;
@@ -271,20 +346,20 @@ function renderSettings() {
     <h2>Apparence</h2><div class="seg" role="group" aria-label="Mode">${[['system', 'Automatique'], ['light', 'Clair'], ['dark', 'Sombre']].map(([k, t]) => `<button class="${look.mode === k ? 'on' : ''}" onclick="setLook('mode','${k}')">${t}</button>`).join('')}</div>
     <h2>Thème sombre</h2><div class="pals">${Object.entries(THEMES.dark).map(x => pal(...x)).join('')}</div>
     <h2>Thème clair</h2><div class="pals">${Object.entries(THEMES.light).map(x => pal(...x)).join('')}</div>
-    <div style="height:14px"></div>${row('Couleurs de la pochette', 'Teinte les pages et le lecteur selon l\'album.', `<input type="checkbox" class="chk" aria-label="Couleurs de la pochette" ${look.tint ? 'checked' : ''} onchange="setLook('tint',this.checked)" />`)}
+    <div style="height:14px"></div>${row('Couleurs de la pochette', 'Teinte les pages et le lecteur selon l\'album.', `<input type="checkbox" class="sw" aria-label="Couleurs de la pochette" ${look.tint ? 'checked' : ''} onchange="setLook('tint',this.checked)" />`)}
     <h2>Application</h2>${row('Installer @@NOM@@', how, installPrompt ? `<button class="btn btn-primary btn-sm" onclick="installApp()">Installer</button>` : '')}
     ${go('Musique hors ligne', 'Écoute sans réseau sur cet appareil.', "nav('offline')")}
     <h2>Écoute</h2>${go('Égaliseur', 'Profils sonores et volume homogène.', 'openEqModal()')}${go('Fondu enchaîné', 'Transition entre les titres.', 'openFadeModal()')}${go('Minuteur', 'Arrêt automatique de la lecture.', 'openSleepModal()')}${go('Appareils', 'Continuer sur un autre appareil.', 'openDevicesModal()')}
-    <h2>Compte</h2>${row('Session', esc(state.user), '<button class="btn btn-ghost btn-sm" onclick="logout()">Se déconnecter</button>')}${state.account === 'local' ? `<form class="set-row" onsubmit="changePassword(event)" style="flex-wrap:wrap;gap:8px"><input type="text" name="username" autocomplete="username" value="${esc(state.user)}" hidden /><input class="input" type="password" name="current" placeholder="Mot de passe actuel" autocomplete="current-password" required style="min-width:150px" /><input class="input" type="password" name="new" placeholder="Nouveau (8 caractères min.)" autocomplete="new-password" minlength="8" required style="min-width:150px" /><input class="input" type="password" name="again" placeholder="Répéter" autocomplete="new-password" required style="min-width:150px" /><button class="btn btn-ghost btn-sm">Changer</button></form>` : ''}${go('Profil et statistiques', esc(state.user), "nav('profile')")}${go('Importer', 'Playlist Spotify, Apple Music, texte ou fichiers.', "nav('import')")}${state.isAdmin ? go('Sources', 'Soulseek, torrents et podcasts.', "nav('sources')") + go('Administration', 'Comptes, bibliothèque et état des services.', "nav('admin')") : ''}
+    <h2>Compte</h2>${row('Session', esc(state.user), '<button class="btn btn-ghost btn-sm" onclick="logout()">Se déconnecter</button>')}${state.account === 'local' ? `${row('Mot de passe', '8 caractères au minimum.', '<button class="btn btn-ghost btn-sm" onclick="askPassword()">Changer</button>')}` : ''}${go('Profil et statistiques', esc(state.user), "nav('profile')")}${go('Importer', 'Playlist Spotify, Apple Music, texte ou fichiers.', "nav('import')")}${state.isAdmin ? go('Sources', 'Soulseek, torrents et podcasts.', "nav('sources')") + go('Administration', 'Comptes, bibliothèque et état des services.', "nav('admin')") : ''}
     <div class="hide-sm"><h2>Raccourcis clavier</h2>${[['Lecture / pause', 'Espace'], ['Titre suivant, précédent', 'N, P'], ['Avancer, reculer de 10 s', '→, ←'], ['Volume', '↑, ↓'], ['Rechercher', '/'], ['File, paroles', 'Q, L'], ['Lecteur plein écran', 'F'], ['Fermer', 'Échap']].map(([a, b]) => row(a, '', `<span>${b.split(', ').map(k => `<kbd>${k}</kbd>`).join(' ')}</span>`)).join('')}</div></div>`;
 }
 
 /* ---------- Sources (administrateurs) ---------- */
 const SOURCES = {
-  slskd: { name: 'Soulseek, avec slskd', what: 'Recherche et télécharge titre par titre.', url: 'http://slskd:5030', key: 'Clé d\'API', keyHelp: 'Dans slskd : fichier de configuration, web.authentication.api_keys.', login: true },
-  prowlarr: { name: 'Prowlarr', what: 'Cherche des torrents dans les indexeurs que tu y as choisis. Va avec qBittorrent.', url: 'http://prowlarr:9696', key: 'Clé d\'API', keyHelp: 'Dans Prowlarr : Settings, General, API Key.' },
-  qbittorrent: { name: 'qBittorrent', what: 'Télécharge les torrents trouvés par Prowlarr.', url: 'http://qbittorrent:8080', login: true, path: true },
-  audiobookshelf: { name: 'Podcasts, avec Audiobookshelf', what: 'Écoute et ajoute des podcasts.', url: 'http://audiobookshelf:80', key: 'Clé d\'API', keyHelp: 'Dans Audiobookshelf : Settings, API Keys.', login: true },
+  slskd: { icon: 'music', name: 'Soulseek, avec slskd', what: 'Recherche et télécharge titre par titre.', url: 'http://slskd:5030', key: 'Clé d\'API', keyHelp: 'Dans slskd : fichier de configuration, web.authentication.api_keys.', login: true },
+  prowlarr: { icon: 'search', name: 'Prowlarr', what: 'Cherche des torrents dans les indexeurs que tu y as choisis. Va avec qBittorrent.', url: 'http://prowlarr:9696', key: 'Clé d\'API', keyHelp: 'Dans Prowlarr : Settings, General, API Key.' },
+  qbittorrent: { icon: 'down', name: 'qBittorrent', what: 'Télécharge les torrents trouvés par Prowlarr.', url: 'http://qbittorrent:8080', login: true, path: true },
+  audiobookshelf: { icon: 'mic', name: 'Podcasts, avec Audiobookshelf', what: 'Écoute et ajoute des podcasts.', url: 'http://audiobookshelf:80', key: 'Clé d\'API', keyHelp: 'Dans Audiobookshelf : Settings, API Keys.', login: true },
 };
 const TIER_NAMES = { soulseek: 'Soulseek', torrents: 'Torrents', extra: 'Commande externe' };
 let srcCfg = null;
@@ -292,26 +367,34 @@ async function renderSources(serial) {
   srcCfg = await api('/api/admin/sources');
   if (serial !== undefined && serial !== viewSerial) return;
   document.getElementById('mainView').innerHTML = `<div class="set"><h1>Sources</h1>
-    <p style="color:var(--muted);margin:8px 0 20px">Tout est éteint au départ. Branche les services que tu utilises déjà. Tu restes responsable de ce que tu télécharges : respecte le droit d'auteur de ton pays.</p>
+    <p style="color:var(--muted);margin:10px 0 22px;line-height:1.5">Tout est éteint au départ. Branche les services que tu utilises déjà. Tu restes responsable de ce que tu télécharges : respecte le droit d'auteur de ton pays.</p>
     ${Object.keys(SOURCES).map(srcCard).join('')}
     <h2>Ordre des sources</h2><p style="color:var(--muted);margin-bottom:10px">Pour chaque titre demandé, @@NOM@@ essaie la première source, puis la suivante si rien ne convient.</p>
-    <div class="src" id="srcOrder">${srcOrder()}</div></div>`;
+    <div class="panelbox" id="srcOrder">${srcOrder()}</div></div>`;
 }
 function srcCard(id) {
-  const d = SOURCES[id], c = srcCfg[id], kept = 'Enregistré, laisse vide pour le garder';
-  const field = (n, label, val, type, ph, help) => `<label>${label}<input class="input" name="${n}" type="${type}" value="${esc(val)}" placeholder="${esc(ph)}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false" />${help ? `<small>${help}</small>` : ''}</label>`;
-  return `<form class="src" id="src-${id}" onsubmit="srcSave(event,'${id}')"><header><div><h3>${d.name}</h3><p>${d.what}</p></div>
-    <input type="checkbox" class="chk" name="enabled" aria-label="Activer ${d.name}" ${c.enabled ? 'checked' : ''} /></header>
-    <div class="fields">${field('url', 'Adresse', c.url, 'text', d.url)}
-      ${d.key ? field('key', d.key, '', 'password', c.hasKey ? kept : '', d.keyHelp) : ''}
-      ${d.login ? field('user', d.key ? 'Ou nom d\'utilisateur' : 'Nom d\'utilisateur', c.user, 'text', '') + field('password', 'Mot de passe', '', 'password', c.hasPassword ? kept : '') : ''}
+  const d = SOURCES[id], c = srcCfg[id], kept = 'Déjà enregistré, laisse vide pour le garder';
+  const field = (n, label, val, type, ph, help) => `<label class="field">${label}<input class="input" name="${n}" type="${type}" value="${esc(val)}" placeholder="${esc(ph)}" autocomplete="${type === 'password' ? 'new-password' : 'off'}" spellcheck="false" />${help ? `<small>${help}</small>` : ''}</label>`;
+  const login = d.login ? field('user', 'Nom d\'utilisateur', c.user, 'text', '') + field('password', 'Mot de passe', '', 'password', c.hasPassword ? kept : '') : '';
+  return `<form class="src ${c.enabled ? 'on' : ''}" id="src-${id}" onsubmit="srcSave(event,'${id}')"><header><span class="ico">${ic(d.icon)}</span><div><h3>${d.name}</h3><p>${d.what}</p></div>
+    <input type="checkbox" class="sw" name="enabled" aria-label="Activer ${d.name}" ${c.enabled ? 'checked' : ''} onchange="srcSwitch('${id}',this)" /></header>
+    <div class="more"><div class="fields">${field('url', 'Adresse', c.url, 'text', d.url)}
+      ${d.key ? field('key', d.key, '', 'password', c.hasKey ? kept : '', d.keyHelp) : login}
       ${d.path ? field('path', 'Dossier d\'arrivée, vu par qBittorrent', srcCfg.torrentPath, 'text', '/downloads/torrents') : ''}</div>
-    <div class="acts"><button class="btn btn-primary btn-sm">Enregistrer</button><button type="button" class="btn btn-ghost btn-sm" onclick="srcTest('${id}')">Tester la connexion</button>
-      ${c.url ? `<button type="button" class="btn btn-ghost btn-sm" onclick="srcForget('${id}')">Effacer</button>` : ''}</div>
+    ${d.key && login ? `<details ${c.hasPassword && !c.hasKey ? 'open' : ''}><summary>Se connecter avec un nom et un mot de passe à la place</summary><div class="fields">${login}</div></details>` : ''}
+    <div class="acts"><button class="btn btn-primary">Enregistrer</button><button type="button" class="btn btn-ghost" onclick="srcTest('${id}')">Tester la connexion</button>
+      ${c.url ? `<button type="button" class="btn btn-ghost" onclick="srcForget('${id}')">Effacer</button>` : ''}</div></div>
     <div class="say" role="status" hidden></div></form>`;
 }
-const srcOrder = () => srcCfg.order.filter(t => t !== 'extra' || srcCfg.extra).map((t, i, l) => `<div class="src-order"><span style="color:var(--muted)">${i + 1}</span><b>${TIER_NAMES[t]}</b>
-  <button class="btn btn-ghost btn-sm" aria-label="Monter ${TIER_NAMES[t]}" onclick="srcMove('${t}',-1)" ${i ? '' : 'disabled'}>Monter</button><button class="btn btn-ghost btn-sm" aria-label="Descendre ${TIER_NAMES[t]}" onclick="srcMove('${t}',1)" ${i < l.length - 1 ? '' : 'disabled'}>Descendre</button></div>`).join('');
+/* Allumer montre les champs ; éteindre une source déjà enregistrée s'applique tout de suite. */
+function srcSwitch(id, box) {
+  const f = document.getElementById('src-' + id);
+  f.classList.toggle('on', box.checked); f.querySelector('.say').hidden = true;
+  if (!box.checked && srcCfg[id].enabled) f.requestSubmit();
+  else if (box.checked) f.elements.url.focus({ preventScroll: true });
+}
+const srcOrder = () => srcCfg.order.filter(t => t !== 'extra' || srcCfg.extra).map((t, i, l) => `<div class="src-order"><span class="rank" style="font-family:Titre;font-weight:700;color:var(--muted)">${i + 1}</span><b>${TIER_NAMES[t]}</b>
+  <button class="act" title="Monter" aria-label="Monter ${TIER_NAMES[t]}" onclick="srcMove('${t}',-1)" ${i ? '' : 'disabled'}>${ic('up')}</button><button class="act" title="Descendre" aria-label="Descendre ${TIER_NAMES[t]}" onclick="srcMove('${t}',1)" ${i < l.length - 1 ? '' : 'disabled'}>${ic('dn')}</button></div>`).join('');
 function srcRead(id) {
   const f = document.getElementById('src-' + id), v = n => f.elements[n]?.value ?? undefined;
   return { enabled: f.elements.enabled.checked, url: v('url'), user: v('user'), password: v('password'), key: v('key') };
@@ -332,7 +415,7 @@ async function srcSave(ev, id) {
   } catch (e) { srcSay(id, e.message, false); }
 }
 async function srcTest(id) {
-  srcSay(id, 'Essai en cours...');
+  srcSay(id, 'Essai en cours...'); 
   try { const r = await postJson('/api/admin/sources/test', { service: id, change: srcRead(id) }); srcSay(id, r.message, r.ok); }
   catch (e) { srcSay(id, e.message, false); }
 }
