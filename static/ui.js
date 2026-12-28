@@ -380,7 +380,7 @@ async function openRecap(year, skipPush) {
       <section class="rc rc-hour"><small>Ton heure</small><h2>${hour} h</h2><p>${mood}</p></section>
       <section class="rc rc-list"><h3>Tes titres</h3><ol>${d.tracks.map((x, i) => rank(i, x.id, x.title, x.artist, plural(x.plays, 'écoute'))).join('')}</ol></section>
       <section class="rc rc-list"><h3>Tes artistes</h3><ol>${d.artists.map((x, i) => rank(i, x.cover, x.name, '', listenTime(x.seconds))).join('')}</ol></section>
-      <section class="rc rc-months"><h3>Mois par mois</h3><p>Le plus musical : ${name(best, 'long')}, avec ${listenTime(big)}.</p>
+      <section class="rc rc-months"><h3>Mois par mois</h3><p>Le plus musical : ${name(best, 'long')} (${listenTime(big)}).</p>
         <ul class="bars">${d.months.map((s, i) => `<li tabindex="0" class="${i === best ? 'best' : ''}" aria-label="${name(i, 'long')} : ${listenTime(s)}"><span class="tip">${listenTime(s)}</span><i style="height:${s ? Math.max(3, s / big * 100) : 0}%"></i><em>${name(i, 'narrow')}</em></li>`).join('')}</ul></section>
       ${d.genres.length ? `<section class="rc rc-genres"><h3>Tes genres</h3>${d.genres.map((g, i) => `<b style="font-size:${[2.5, 1.9, 1.5, 1.2][i]}rem">${esc(g.name)}</b>`).join('')}</section>` : ''}
     </div><p class="quiet" style="margin-top:16px">Cette page n'est visible que par toi. Seul le temps vraiment écouté compte.</p>`;
@@ -546,6 +546,9 @@ async function keepShared(token, btn) {
 let installPrompt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (state.view === 'settings') renderSettings(); });
 async function installApp() { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; renderSettings(); }
+async function setLanguage(lang) {
+  try { await postJson('/api/language', { lang }); location.reload(); } catch (e) { showToast(e.message); }
+}
 function renderSettings() {
   const pal = (id, name) => `<button class="pal ${look[THEMES.dark[id] ? 'dark' : 'light'] === id ? 'on' : ''}" data-theme="${id}" onclick="setLook('theme','${id}')"><i></i><span>${name}</span></button>`;
   const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -561,7 +564,7 @@ function renderSettings() {
     <h2>Application</h2>${row('Installer @@NOM@@', how, installPrompt ? `<button class="btn btn-primary btn-sm" onclick="installApp()">Installer</button>` : '')}
     ${go('Musique hors ligne', 'Écoute sans réseau sur cet appareil.', "nav('offline')")}
     <h2>Écoute</h2>${go('Égaliseur', 'Profils sonores et volume homogène.', 'openEqModal()')}${go('Fondu enchaîné', 'Transition entre les titres.', 'openFadeModal()')}${go('Minuteur', 'Arrêt automatique de la lecture.', 'openSleepModal()')}${go('Appareils', 'Continuer sur un autre appareil.', 'openDevicesModal()')}
-    <h2>Compte</h2>${row('Session', esc(state.user), '<button class="btn btn-ghost btn-sm" onclick="logout()">Se déconnecter</button>')}${state.account === 'local' ? `${row('Mot de passe', '8 caractères au minimum.', '<button class="btn btn-ghost btn-sm" onclick="askPassword()">Changer</button>')}` : ''}${go('Profil et statistiques', esc(state.user), "nav('profile')")}${go('Liens de partage', 'Ceux que tu as créés, avec leur date de fin.', 'openMyLinks()')}${go('Importer', 'Playlist Spotify, Apple Music, texte ou fichiers.', "nav('import')")}${state.isAdmin ? go('Sources', 'Soulseek, torrents et podcasts.', "nav('sources')") + go('Administration', 'Comptes, bibliothèque et état des services.', "nav('admin')") : ''}
+    <h2>Compte</h2>${row('Session', esc(state.user), '<button class="btn btn-ghost btn-sm" onclick="logout()">Se déconnecter</button>')}${state.account === 'local' ? `${row('Mot de passe', '8 caractères au minimum.', '<button class="btn btn-ghost btn-sm" onclick="askPassword()">Changer</button>')}` : ''}${row('Langue', 'Pour ton compte, sur tous tes appareils.', `<select class="input lang" aria-label="Langue" onchange="setLanguage(this.value)">${[['auto', 'Automatique'], ['fr', 'Français'], ['en', 'English']].map(([v, t]) => `<option value="${v}" ${v === (state.language || 'auto') ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}${go('Profil et statistiques', esc(state.user), "nav('profile')")}${go('Liens de partage', 'Ceux que tu as créés, avec leur date de fin.', 'openMyLinks()')}${go('Importer', 'Playlist Spotify, Apple Music, texte ou fichiers.', "nav('import')")}${state.isAdmin ? go('Sources', 'Soulseek, torrents et podcasts.', "nav('sources')") + go('Administration', 'Comptes, bibliothèque et état des services.', "nav('admin')") : ''}
     <div class="hide-sm"><h2>Raccourcis clavier</h2>${[['Lecture / pause', 'Espace'], ['Titre suivant, précédent', 'N, P'], ['Avancer, reculer de 10 s', '→, ←'], ['Volume', '↑, ↓'], ['Rechercher', '/'], ['File, paroles', 'Q, L'], ['Lecteur plein écran', 'F'], ['Fermer', 'Échap']].map(([a, b]) => row(a, '', `<span>${b.split(', ').map(k => `<kbd>${k}</kbd>`).join(' ')}</span>`)).join('')}</div></div>`;
 }
 

@@ -1,4 +1,5 @@
 mod nav_identity;
+mod i18n;
 mod mix;
 mod radio;
 mod recap;
@@ -63,6 +64,7 @@ struct AppState {
     stats_lock: Arc<Mutex<()>>,
     uploads: Arc<upload::UploadGuard>,
     shares: Arc<share::Store>,
+    langs: Arc<i18n::Store>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -772,13 +774,21 @@ fn fix_song_counts(albums: &mut [serde_json::Value], songs: &[serde_json::Value]
     }
 }
 
-async fn index_html() -> impl IntoResponse {
+/// Page dans la langue choisie par `auth::guard`.
+macro_rules! page {
+    ($headers:expr, $file:literal) => {
+        if $headers.get($crate::i18n::HEADER).is_some_and(|l| l == "en") { include_str!(concat!(env!("OUT_DIR"), "/en", $file)) } else { include_str!(concat!(env!("OUT_DIR"), $file)) }
+    };
+}
+pub(crate) use page;
+
+async fn index_html(headers: HeaderMap) -> impl IntoResponse {
     (
         [
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
             (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
         ],
-        include_str!(concat!(env!("OUT_DIR"), "/index.html")),
+        page!(headers, "/index.html"),
     )
 }
 
@@ -796,18 +806,18 @@ async fn logo_small_png() -> impl IntoResponse {
     )
 }
 
-async fn manifest_json() -> impl IntoResponse {
+async fn manifest_json(headers: HeaderMap) -> impl IntoResponse {
     (
         [
             (header::CONTENT_TYPE, "application/manifest+json"),
             (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"),
         ],
-        include_str!(concat!(env!("OUT_DIR"), "/manifest.json")),
+        page!(headers, "/manifest.json"),
     )
 }
 
-async fn offline_js() -> impl IntoResponse {
-    ([ (header::CONTENT_TYPE, "application/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate") ], include_str!(concat!(env!("OUT_DIR"), "/offline.js")))
+async fn offline_js(headers: HeaderMap) -> impl IntoResponse {
+    ([ (header::CONTENT_TYPE, "application/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate") ], page!(headers, "/offline.js"))
 }
 
 async fn ui_css() -> impl IntoResponse {
@@ -818,8 +828,8 @@ async fn favorites_cover() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, "private, max-age=86400")], include_str!(concat!(env!("OUT_DIR"), "/favoris.svg")))
 }
 
-async fn ui_js() -> impl IntoResponse {
-    ([ (header::CONTENT_TYPE, "application/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate") ], include_str!(concat!(env!("OUT_DIR"), "/ui.js")))
+async fn ui_js(headers: HeaderMap) -> impl IntoResponse {
+    ([ (header::CONTENT_TYPE, "application/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate") ], page!(headers, "/ui.js"))
 }
 
 async fn sw_js() -> impl IntoResponse {
@@ -893,6 +903,7 @@ async fn forget_user(state: &AppState, user: &str) -> Result<(), StatusCode> {
         if all.remove(user).is_some() { save_all_stats(&state.data_dir, &all)?; }
     }
     state.shares.forget(user).await?;
+    state.langs.forget(user).await?;
     let mut users = state.known_users.lock().await;
     let mut next = users.clone();
     if next.remove(user) { write_private_json(&state.data_dir.join("known_users.json"), &next)?; *users = next; }
@@ -905,7 +916,7 @@ async fn api_me(State(state): State<AppState>, headers: HeaderMap) -> Result<Jso
     remember_user(&state, &u).await?;
     let mut features = state.sources.features();
     features["guests"] = state.shares.guests().await.into();
-    Ok(Json(serde_json::json!({ "username": u, "isAdmin": is_admin(&headers), "features": features, "account": state.auth.account_kind(&u).await })))
+    Ok(Json(serde_json::json!({ "username": u, "isAdmin": is_admin(&headers), "language": state.langs.choice(&u).await, "features": features, "account": state.auth.account_kind(&u).await })))
 }
 
 /// Navidrome compte aussi les titres dont le fichier n'existe plus. On affiche ce qui est
@@ -4319,8 +4330,8 @@ async fn font(Path(name): Path<String>) -> Result<Response, StatusCode> {
     Ok(([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=604800")], data).into_response())
 }
 
-async fn login_html() -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], include_str!(concat!(env!("OUT_DIR"), "/login.html")))
+async fn login_html(headers: HeaderMap) -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], page!(headers, "/login.html"))
 }
 
 /// État du service, sans rien révéler : utilisé par le contrôle de santé de Docker.
@@ -4342,7 +4353,7 @@ async fn main() {
     if let Some(code) = auth::cli(&args).await { std::process::exit(code); }
     let cfg = match config::Config::from_env() {
         Ok(c) => Arc::new(c),
-        Err(e) => { eprintln!("Configuration invalide : {e}"); std::process::exit(2); }
+        Err(e) => { eprintln!("Configuration invalide / Invalid configuration : {}", i18n::both(&e)); std::process::exit(2); }
     };
     let data_dir = cfg.data_dir.clone();
     if let Err(e) = fs::create_dir_all(&data_dir) {
@@ -4392,6 +4403,7 @@ async fn main() {
         playlist_meta_lock: Arc::new(Mutex::new(())),
         stats_lock: Arc::new(Mutex::new(())),
         uploads: Arc::new(upload::UploadGuard::new(upload::Limits::from_env(), Some(data_dir.join("upload-quota.json")))),
+        langs: Arc::new(i18n::Store::open(data_dir.join("langues.json"))),
         shares: Arc::new(share::Store::open(data_dir.join("partages.json")).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(2) })),
     };
 
@@ -4431,6 +4443,7 @@ async fn main() {
         .route("/api/playlists/:id/remove", post(api_playlist_remove))
         .route("/api/playlists/:id/delete", post(api_playlist_delete))
         .route("/api/playlists/:id/share", get(share::members).post(share::grant))
+        .route("/api/language", post(i18n::choose))
         .route("/api/heard", post(recap::heard))
         .route("/api/recap", get(recap::show))
         .route("/api/radio", post(radio::next))
@@ -4493,7 +4506,7 @@ async fn main() {
         Ok(l) => l,
         Err(e) => { eprintln!("Écoute impossible sur {} : {e}", cfg.listen); std::process::exit(2); }
     };
-    println!("{} {} écoute sur {}", env!("APP_NAME"), env!("CARGO_PKG_VERSION"), cfg.listen);
+    println!("{} {} : écoute sur / listening on {}", env!("APP_NAME"), env!("CARGO_PKG_VERSION"), cfg.listen);
     if cfg.local_login {
         if let Some(code) = auth.setup_code().await {
             println!("\n    Premier démarrage : ouvre la page et crée le compte administrateur.\n    First start: open the page and create the administrator account.\n\n    Code d'installation / Setup code : {code}\n");
@@ -4516,6 +4529,7 @@ mod device_isolation_tests {
             in_flight: Arc::new(Mutex::new(Vec::new())), history: Arc::new(RwLock::new(Vec::new())),
             devices: Arc::new(RwLock::new(HashMap::new())), known_users: Arc::new(Mutex::new(HashSet::new())), request_journal: None, enqueue_guard: Arc::new(Mutex::new(())), playlist_meta_lock: Arc::new(Mutex::new(())), stats_lock: Arc::new(Mutex::new(())),
             uploads: Arc::new(upload::UploadGuard::new(upload::Limits::from_env(), None)),
+            langs: Arc::new(i18n::Store::open(std::env::temp_dir().join("langues-absentes.json"))),
             shares: Arc::new(share::Store::open(std::env::temp_dir().join("partages-absent.json")).unwrap()),
         }
     }

@@ -93,7 +93,7 @@ pub async fn keep_service_account(nav: NavIdentityClient, name: String) {
     let mut said = "";
     loop {
         let problem = match nav.service_is_admin(&name).await {
-            Ok(true) => { println!("Navidrome prêt, compte de service « {name} » vérifié"); return; }
+            Ok(true) => { println!("Navidrome prêt, compte de service vérifié / Navidrome ready, service account checked : {name}"); return; }
             Ok(false) => "le compte de service n'est pas administrateur de Navidrome",
             Err(_) => match nav.create_service(&name).await {
                 Ok(true) => continue,
@@ -101,7 +101,7 @@ pub async fn keep_service_account(nav: NavIdentityClient, name: String) {
                 Err(_) => "Navidrome ne répond pas encore sur son socket",
             },
         };
-        if problem != said { eprintln!("Attente de Navidrome : {problem}"); said = problem; }
+        if problem != said { eprintln!("Attente de Navidrome / Waiting for Navidrome : {}", crate::i18n::both(problem)); said = problem; }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! `guard` est le seul endroit qui décide de l'identité : il supprime les en-têtes
 //! `Remote-*` venus de l'extérieur, puis pose les siens à partir de la session.
-use crate::{config::{Config, Oidc}, get_username, is_admin, now_secs, write_private_json, AppState};
+use crate::{i18n, config::{Config, Oidc}, get_username, is_admin, now_secs, write_private_json, AppState};
 use argon2::{password_hash::{rand_core::OsRng, SaltString}, Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
     extract::{ConnectInfo, Path, Query, Request, State},
@@ -249,16 +249,26 @@ fn is_public(path: &str) -> bool {
 pub async fn guard(State(st): State<AppState>, mut req: Request, next: Next) -> Response {
     let bad: Vec<_> = req.headers().keys().filter(|k| k.as_str().starts_with("remote-")).cloned().collect();
     for k in bad { req.headers_mut().remove(k); }
+    let path = req.uri().path().to_string();
+    let mut user = None;
     let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
-    if !safe && !same_origin(req.headers(), &st.cfg) { return err(StatusCode::FORBIDDEN, "Requête refusée.").into_response(); }
+    let english = st.langs.english(None, req.headers()).await;
+    let refuse = |r: ApiError| async move { let r = r.into_response(); if english { i18n::answer("", r).await } else { r } };
+    if !safe && !same_origin(req.headers(), &st.cfg) { return refuse(err(StatusCode::FORBIDDEN, "Requête refusée.")).await; }
     if !st.sources.allows(req.uri().path()) { return StatusCode::NOT_FOUND.into_response(); }
-    if !is_public(req.uri().path()) {
-        let Some((user, admin)) = st.auth.identify(req.headers()).await else { return err(StatusCode::UNAUTHORIZED, "Connexion requise.").into_response() };
-        let Ok(value) = HeaderValue::from_str(&user) else { return StatusCode::UNAUTHORIZED.into_response() };
+    // Pages communes à tous, mais dans la langue du compte s'il y en a un.
+    if matches!(path.as_str(), "/" | "/ui.js" | "/offline.js" | "/manifest.json") { user = st.auth.identify(req.headers()).await.map(|u| u.0); }
+    if !is_public(&path) {
+        let Some((name, admin)) = st.auth.identify(req.headers()).await else { return refuse(err(StatusCode::UNAUTHORIZED, "Connexion requise.")).await };
+        let Ok(value) = HeaderValue::from_str(&name) else { return StatusCode::UNAUTHORIZED.into_response() };
         req.headers_mut().insert("remote-user", value);
         if admin { req.headers_mut().insert("remote-groups", HeaderValue::from_static(ADMIN_GROUP)); }
+        user = Some(name);
     }
+    let english = st.langs.english(user.as_deref(), req.headers()).await;
+    req.headers_mut().insert(i18n::HEADER, HeaderValue::from_static(if english { "en" } else { "fr" }));
     let mut r = next.run(req).await;
+    if english && path.starts_with("/api/") { r = i18n::answer(&path, r).await; }
     let h = r.headers_mut();
     h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     h.insert("referrer-policy", HeaderValue::from_static("same-origin"));
@@ -466,7 +476,7 @@ fn login_error(code: &str) -> Response { Redirect::to(&format!("/login?erreur={c
 
 async fn oidc_start(State(st): State<AppState>) -> Response {
     let Some(o) = &st.cfg.oidc else { return StatusCode::NOT_FOUND.into_response() };
-    let d = match discover(&st.http, o).await { Ok(d) => d, Err(e) => { eprintln!("SSO : {e}"); return login_error("sso-injoignable"); } };
+    let d = match discover(&st.http, o).await { Ok(d) => d, Err(e) => { eprintln!("SSO : {}", i18n::both(&e)); return login_error("sso-injoignable"); } };
     let (state, nonce, verifier) = (token(), token(), token());
     let Ok(mut url) = reqwest::Url::parse(&d.authorization_endpoint) else { return login_error("sso-injoignable") };
     url.query_pairs_mut().append_pair("response_type", "code").append_pair("client_id", &o.client_id)
@@ -498,7 +508,7 @@ async fn oidc_callback(State(st): State<AppState>, headers: HeaderMap, Query(q):
     if let Some(e) = q.error { eprintln!("SSO : refus du fournisseur ({})", e.chars().filter(|c| !c.is_control()).take(80).collect::<String>()); return done(login_error("sso-refuse")); }
     let claims = match exchange(&st, o, &q.code.unwrap_or_default(), &p).await {
         Ok(c) => c,
-        Err(e) => { eprintln!("SSO : {e}"); return done(login_error("sso-invalide")); }
+        Err(e) => { eprintln!("SSO : {}", i18n::both(&e)); return done(login_error("sso-invalide")); }
     };
     let name = match st.auth.sso_account(o, &claims).await { Ok(n) => n, Err(code) => return done(login_error(code)) };
     match st.auth.open_session(&name).await {
@@ -624,8 +634,8 @@ pub async fn cli(args: &[String]) -> Option<i32> {
         Ok(pass)
     };
     Some(match run() {
-        Ok(p) => { println!("Nouveau mot de passe provisoire : {p}\nChange-le dans Réglages après connexion."); 0 }
-        Err(e) => { eprintln!("Erreur : {e}"); 1 }
+        Ok(p) => { println!("Nouveau mot de passe provisoire / New temporary password : {p}\nChange-le dans Réglages après connexion. / Change it in Settings after signing in."); 0 }
+        Err(e) => { eprintln!("Erreur / Error : {}", i18n::both(&e.to_string())); 1 }
     })
 }
 

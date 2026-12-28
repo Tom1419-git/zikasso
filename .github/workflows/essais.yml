@@ -21,6 +21,8 @@ jobs:
         run: docker run --rm -v "$PWD:/depot:ro" zricethezav/gitleaks:v8.30.1 git /depot --redact --no-banner
       - name: Données personnelles, tout l'historique
         run: python3 tests/donnees_perso.py
+      - name: Aucun texte sans traduction
+        run: python3 tests/textes.py
 
   serveur:
     name: Tests du serveur

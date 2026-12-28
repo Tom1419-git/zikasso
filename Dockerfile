@@ -4,6 +4,7 @@ RUN apk add --no-cache build-base
 WORKDIR /src
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY marque ./marque
+COPY langues ./langues
 COPY static ./static
 COPY src ./src
 RUN cargo build --release --locked

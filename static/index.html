@@ -1009,6 +1009,7 @@
         state.user = me.username;
         state.features = me.features || state.features;
         state.account = me.account;
+        state.language = me.language;
         state.authenticated = true;
         state.isAdmin = !!me.isAdmin;
         document.getElementById('userAvatar').textContent = (me.username || '?')[0].toUpperCase();
@@ -1296,7 +1297,7 @@
           <div class="avatar" style="width:42px;height:42px;border-radius:8px;font-size:1.2rem">+</div>
           <div>
             <div style="font-weight:700;color:var(--accent)">Nouvelle playlist</div>
-            <div style="font-size:0.78rem;color:var(--muted)">Créer une playlist avec ${state.pendingAddSongIds.length} titre(s)</div>
+            <div style="font-size:0.78rem;color:var(--muted)">Créer une playlist avec ${plural(state.pendingAddSongIds.length, 'titre')}</div>
           </div>
         </div>
         ${state.playlists.filter(p => p.canEdit !== false).map(p => `
@@ -1304,7 +1305,7 @@
             <img src="${esc(plCoverUrl(p))}" alt="" />
             <div>
               <div style="font-weight:600">${esc(p.name)}</div>
-              <div style="font-size:0.78rem;color:var(--muted)">${p.songCount || 0} titres</div>
+              <div style="font-size:0.78rem;color:var(--muted)">${plural(p.songCount || 0, 'titre')}</div>
             </div>
           </div>`).join('')}`;
       document.getElementById('pickPlModal').classList.add('open');
@@ -1321,7 +1322,7 @@
       try { await postJson(`/api/playlists/${encodeURIComponent(plId)}/add`, { song_ids: ids }); }
       catch (e) { return playlistRefused(e); }
       await refreshPlaylists();
-      showToast(`${ids.length} titre(s) ajouté(s) à "${plName}"`);
+      showToast(`${plural(ids.length, 'titre')} dans "${plName}"`);
     }
 
     /* ---------- Confirm Delete Modal ---------- */
@@ -1495,7 +1496,7 @@
               <div class="pl-meta">
                 <div class="pl-badge">Téléchargé</div>
                 <div class="pl-title" style="font-size:1.5rem">${esc(m.title)}</div>
-                <div class="pl-desc">${esc(m.author)} · ${eps.length} épisode(s) téléchargé(s)</div>
+                <div class="pl-desc">${esc(m.author)} · ${plural(eps.length, 'épisode')}</div>
                 <button class="btn btn-ghost btn-sm" onclick="openPodcastByIdx(${pIdx})">Voir tous les épisodes (RSS)</button>
               </div>
             </div>
@@ -1624,7 +1625,7 @@
         const result = await api(`/api/admin/users/${encodeURIComponent(user)}/playlists`);
         if (document.getElementById('adminUserSelect')?.value !== user) return;
         box.innerHTML = result.playlists.length ? result.playlists.map(p =>
-          `<button class="btn btn-ghost btn-sm" onclick="adminShowPlaylist(${jsArg(user)},${jsArg(p.id)})">${esc(p.name)} · ${p.songCount || 0} titres</button>`
+          `<button class="btn btn-ghost btn-sm" onclick="adminShowPlaylist(${jsArg(user)},${jsArg(p.id)})">${esc(p.name)} · ${plural(p.songCount || 0, 'titre')}</button>`
         ).join(' ') + '<div id="adminPlaylistTracks"></div>' : 'Aucune playlist.';
       } catch { box.textContent = 'Impossible de charger les playlists.'; }
     }
@@ -1828,7 +1829,7 @@
       if (!pl) return;
       openConfirmModal(
         'Supprimer la playlist',
-        `Voulez-vous vraiment supprimer la playlist "${pl.name}" ? (Les fichiers audio resteront dans votre bibliothèque.)`,
+        `Supprimer pour de bon la playlist "${pl.name}" ? Les fichiers audio restent dans ta bibliothèque.`,
         async () => {
           await api(`/api/playlists/${encodeURIComponent(pl.id)}/delete`, { method: 'POST' });
           await refreshPlaylists();
@@ -1924,7 +1925,7 @@
           ${(d.albums || []).map(a => `<div class="card" role="button" tabindex="0" onclick="openAlbum(${jsArg(a.id)})">
             <img class="card-img" src="${esc(a.cover)}" />
             <div class="card-title">${esc(a.title)}</div>
-            <div class="card-sub">${esc(a.year)} · ${a.trackCount || ''} titres</div>
+            <div class="card-sub">${esc(a.year)} · ${plural(a.trackCount || 0, 'titre')}</div>
           </div>`).join('')}
         </div>`;
     }
@@ -2207,7 +2208,7 @@
 
     async function retryAllFailed() {
       const res = await api('/api/queue/retry-failed', { method: 'POST' });
-      showToast(`${res.retried || 0} titre(s) relancé(s)`);
+      showToast(`${plural(res.retried || 0, 'titre')} en file`);
       await refreshQueueBadge();
     }
 
@@ -2358,7 +2359,7 @@
             <div class="pl-meta">
               <div class="pl-badge">Aperçu ${esc((p.source||'').toUpperCase())}</div>
               <div class="pl-title" style="font-size:1.7rem">${esc(p.title)}</div>
-              <div class="pl-desc">${esc(p.description)} · ${p.tracks.length} titres</div>
+              <div class="pl-desc">${esc(p.description)} · ${plural(p.tracks.length, 'titre')}</div>
             </div>
           </div>
           <div class="trk-list">${p.tracks.map((t, i) => `<div class="trk"><div class="trk-num">${i+1}</div><div class="trk-txt"><div class="trk-t">${esc(t.title)}</div><div class="trk-s">${esc(t.artist)}</div></div></div>`).join('')}</div>
@@ -2387,7 +2388,7 @@
       try {
         UP_STATE.quota = await api('/api/upload/quota');
         const q = UP_STATE.quota, el = document.getElementById('upQuota');
-        if (el) el.textContent = `Taille max par fichier : ${fmtMo(q.max_file_bytes)} · Reste aujourd'hui : ${fmtMo(q.remaining_bytes)} et ${q.remaining_files} fichier(s)`;
+        if (el) el.textContent = `Taille max par fichier : ${fmtMo(q.max_file_bytes)} · Reste aujourd'hui : ${fmtMo(q.remaining_bytes)} et ${plural(q.remaining_files, 'fichier')}`;
       } catch (e) { /* silencieux */ }
     }
 
@@ -2442,7 +2443,7 @@
         await refreshUploadQuota();
       }
       UP_STATE.busy = false;
-      if (okCount) showToast(`${okCount} fichier(s) importé(s), indexation en cours`);
+      if (okCount) showToast(`${plural(okCount, 'fichier')} en cours d'indexation`);
     }
 
     function initUpload() {
@@ -2490,7 +2491,7 @@
       });
       await refreshPlaylists();
       await refreshQueueBadge();
-      showToast(`Playlist "${res.title}" créée !`);
+      showToast(`Playlist "${res.title}" créée`);
       document.getElementById('spStatus').innerHTML = `<div class="box"><strong>${esc(res.title)}</strong> créée : ${res.matched}/${res.total} déjà présents, ${res.queued} en file FLAC.</div>`;
     }
 
@@ -2513,7 +2514,7 @@
       });
       await refreshPlaylists();
       await refreshQueueBadge();
-      showToast(`Playlist "${res.title}" importée !`);
+      showToast(`Playlist "${res.title}" importée`);
       document.getElementById('spStatus').innerHTML = `<div class="box"><strong>${esc(res.title)}</strong> créée : ${res.matched}/${res.total} titres déjà présents, ${res.queued} en cours d'acquisition FLAC en arrière-plan.</div>`;
     }
 

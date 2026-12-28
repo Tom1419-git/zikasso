@@ -45,7 +45,7 @@ pub struct Store {
 
 type Refusal = (StatusCode, Json<Value>);
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()) }
-fn save_error(c: StatusCode) -> Refusal { upload_err(c, "Enregistrement impossible sur le serveur.") }
+pub fn save_error(c: StatusCode) -> Refusal { upload_err(c, "Enregistrement impossible sur le serveur.") }
 fn gone() -> Refusal { upload_err(StatusCode::NOT_FOUND, "Ce lien n'existe plus ou a expiré.") }
 
 /// Droit d'une personne sur une playlist, et compte au nom duquel agir.
@@ -280,7 +280,7 @@ pub async fn landing(State(st): State<AppState>, headers: HeaderMap, Path(token)
     if !token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') { return Redirect::to("/").into_response(); }
     if st.auth.identify(&headers).await.is_some() { return Redirect::to(&format!("/#partage/{token}")).into_response(); }
     if st.shares.guest_link(&token).await.is_none() { return Redirect::to(&format!("/login?suite={token}")).into_response(); }
-    private(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], include_str!(concat!(env!("OUT_DIR"), "/invite.html"))).into_response())
+    private(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], crate::page!(headers, "/invite.html")).into_response())
 }
 fn private(mut r: Response) -> Response {
     r.headers_mut().insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow"));

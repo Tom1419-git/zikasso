@@ -182,6 +182,16 @@ o = admin.json("GET", "/api/admin/overview")[1]
 check("l'administrateur ne voit que des totaux", set(o["users"]["a_b"]) == {"total_plays", "total_seconds"}, o["users"])
 check("état des services", o["services"]["navidrome"] and o["services"]["slskd"] is None, o["services"])
 
+# Langue : navigateur, puis choix du compte, y compris pour les messages du serveur.
+page = lambda c, path, lang="": c.raw("GET", path, None, {"Accept-Language": lang} if lang else {})[2].decode()
+check("page de connexion en français ou en anglais", "Se connecter" in page(nobody, "/login", "fr-CH,fr") and "Sign in" in page(nobody, "/login", "en-GB,en;q=0.9") and "Sign in" in page(nobody, "/login", "de"))
+code, _, out = nobody.raw("POST", "/api/auth/login", json.dumps({"username": "personne", "password": "faux faux"}).encode(), {"Content-Type": "application/json", "Accept-Language": "en"})
+check("erreur du serveur en anglais", code == 401 and json.loads(out)["error"] == "Wrong name or password.", out)
+check("langue choisie pour le compte", bob.json("POST", "/api/language", {"lang": "en"})[0] == 200 and bob.json("GET", "/api/me")[1]["language"] == "en" and bob.json("GET", "/api/playlists")[1]["playlists"][0]["name"] == "Favourites")
+other_device = Client(BASE)
+other_device.json("POST", "/api/auth/login", {"username": "a_b", "password": PASS})
+check("même langue sur un autre appareil", "Add to a playlist" in page(other_device, "/", "fr") and "Ajouter à une playlist" in page(axb, "/", "fr"))
+check("retour à la langue du navigateur", bob.json("POST", "/api/language", {"lang": "auto"})[0] == 200 and "Ajouter à une playlist" in page(bob, "/", "fr") and bob.json("POST", "/api/language", {"lang": "xx"})[0] == 400)
 check("dernier administrateur protégé", admin.json("DELETE", "/api/admin/accounts/alice")[0] == 409)
 check("changement de mot de passe", bob.json("POST", "/api/auth/password", {"current": PASS, "new": PASS + "2"})[0] == 200)
 again = Client(BASE)
