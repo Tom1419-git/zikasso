@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="@@FOND@@" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <link rel="icon" type="image/png" href="/logo-petit.png" />
+  <title>@@NOM@@ : écoute partagée</title>
+  <script>
+    // Même apparence que l'application, si la personne l'a déjà réglée.
+    try { const l = JSON.parse(localStorage.getItem('app_look')) || {}; if (l.mode === 'light' || (l.mode === 'system' && matchMedia('(prefers-color-scheme: light)').matches)) document.documentElement.className = 'clair'; } catch {}
+  </script>
+  <style>
+    @font-face { font-family: "Titre"; src: url(/polices/titre.woff2) format("woff2"); font-weight: 200 800; font-display: swap; }
+    @font-face { font-family: "Texte"; src: url(/polices/texte.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
+    :root { color-scheme: dark; --bg: @@FOND@@; --card: @@CARTE@@; --text: #f6f3f8; --muted: #b3a9bc; --line: #ffffff1f; --accent: @@ACCENT@@; --on: @@SUR_ACCENT@@; --hover: @@SURVOL@@; }
+    :root.clair { color-scheme: light; --bg: #fff; --card: #f6f3f8; --text: #1b1424; --muted: #665c70; --line: #1b142422; --accent: @@ACCENT_CLAIR@@; --on: #fff; --hover: #ece7f0; }
+    * { box-sizing: border-box; margin: 0; }
+    [hidden] { display: none !important; }
+    body { min-height: 100dvh; background: var(--bg); color: var(--text); font: 16px/1.5 "Texte", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
+    button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+    .top { position: relative; overflow: hidden; background: @@COTE@@; color: #fff; }
+    .top > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .top::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #0b0812e6 30%, #0b081240); }
+    .in { position: relative; z-index: 1; max-width: 960px; margin: auto; padding: calc(24px + env(safe-area-inset-top)) 28px 34px; }
+    .name { display: flex; align-items: center; gap: 10px; font: 740 1.15rem "Titre", sans-serif; letter-spacing: -.03em; }
+    .name img { width: 32px; height: 32px; border-radius: 8px; }
+    .hero { display: flex; align-items: flex-end; gap: 28px; margin-top: 44px; }
+    .hero > img { width: 188px; height: 188px; border-radius: 14px; object-fit: cover; background: #0006; box-shadow: 0 18px 44px #0008; flex: none; }
+    .kind { font-weight: 650; opacity: .85; }
+    h1 { font: 760 clamp(2rem, 5.4vw, 3.6rem)/1.02 "Titre", sans-serif; letter-spacing: -.045em; margin: 6px 0 10px; overflow-wrap: anywhere; }
+    .play { display: inline-flex; align-items: center; gap: 10px; min-height: 50px; padding: 0 24px; margin-top: 18px; border-radius: 999px; background: var(--accent); color: var(--on); font-weight: 700; }
+    svg.ic { width: 21px; height: 21px; fill: currentColor; flex: none; }
+    main { max-width: 960px; margin: auto; padding: 18px 16px; }
+    .song { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 9px 12px; border-radius: 12px; }
+    .song:hover { background: var(--hover); } .song.on b { color: var(--accent); }
+    .song img { width: 46px; height: 46px; border-radius: 8px; object-fit: cover; background: var(--card); flex: none; }
+    .song > span { flex: 1; min-width: 0; } .song b, .song small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .song b { font-weight: 620; }
+    small, .time { color: var(--muted); font-size: .88rem; font-variant-numeric: tabular-nums; }
+    .bar { position: fixed; inset: auto 0 0; background: var(--card); border-top: 1px solid var(--line); padding: 10px 18px calc(12px + env(safe-area-inset-bottom)); }
+    .bar > div { max-width: 960px; margin: auto; display: flex; align-items: center; gap: 14px; }
+    .bar img { width: 50px; height: 50px; border-radius: 9px; object-fit: cover; } .bar .t { flex: 1; min-width: 0; } .bar .t b, .bar .t small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .bar button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; } .bar button:hover { background: var(--hover); } .bar button.go { background: var(--text); color: var(--bg); }
+    input[type=range] { width: 100%; height: 20px; accent-color: var(--accent); margin: 0; }
+    .line { gap: 10px !important; margin-bottom: 4px !important; }
+    .msg { text-align: center; padding: 70px 20px; } .msg h2 { font: 740 1.7rem "Titre", sans-serif; letter-spacing: -.03em; margin-bottom: 8px; } .msg p { color: var(--muted); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    @media (max-width: 640px) { .in { padding: calc(18px + env(safe-area-inset-top)) 20px 26px; } .hero { flex-direction: column; align-items: flex-start; gap: 18px; margin-top: 28px; } .hero > img { width: 150px; height: 150px; } main { padding: 12px 8px; } }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <svg viewBox="0 0 800 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="@@FACETTE_3@@" d="M800 300H470l90-130 130 20z"/><path fill="@@FACETTE_3@@" opacity=".6" d="M470 300l90-130-190 40-40 90z"/><path fill="@@FACETTE_2@@" d="M520 0h280v120L690 190 560 170z"/><path fill="@@FACETTE_2@@" opacity=".7" d="M800 120v180L690 190z"/><path fill="@@FACETTE_1@@" d="M400 0h120l40 170-190 40z"/></svg>
+    <div class="in">
+      <div class="name"><img src="/logo-petit.png" alt="" />@@NOM@@</div>
+      <div class="hero" id="hero" hidden><img id="cover" alt="" /><div><div class="kind" id="kind"></div><h1 id="title"></h1><div id="info"></div><button class="play" id="start"><svg class="ic" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>Écouter</button></div></div>
+    </div>
+  </div>
+  <main id="list" aria-live="polite"><div class="msg"><p>Un instant.</p></div></main>
+  <div class="bar" id="bar" hidden>
+    <div class="line"><span class="time" id="now">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position dans le titre" /><span class="time" id="end">0:00</span></div>
+    <div><img id="pCover" alt="" /><div class="t"><b id="pTitle"></b><small id="pArtist"></small></div>
+      <button id="prev" aria-label="Titre précédent"><svg class="ic" viewBox="0 0 24 24"><path d="M19 5v14L9 12zM5 5h2.5v14H5z"/></svg></button>
+      <button id="go" class="go" aria-label="Lecture"><svg class="ic" viewBox="0 0 24 24"><path id="goIcon" d="M7 4.5v15l12-7.5z"/></svg></button>
+      <button id="next" aria-label="Titre suivant"><svg class="ic" viewBox="0 0 24 24"><path d="M5 5v14l10-7zM16.5 5H19v14h-2.5z"/></svg></button></div>
+  </div>
+  <audio id="audio" preload="metadata"></audio>
+  <script>
+    const $ = id => document.getElementById(id), base = '/api/guest/' + location.pathname.split('/')[2], audio = $('audio');
+    const fmt = s => isFinite(s) ? Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') : '0:00';
+    const art = s => base + '/art/' + encodeURIComponent(s.id);
+    const PLAY = 'M7 4.5v15l12-7.5z', PAUSE = 'M6 5h4v14H6zM14 5h4v14h-4z';
+    let songs = [], at = -1, failed = 0;
+    function message(title, text) {
+      const d = document.createElement('div'), h = document.createElement('h2'), p = document.createElement('p');
+      d.className = 'msg'; h.textContent = title; p.textContent = text; d.append(h, p); $('list').replaceChildren(d);
+    }
+    function play(i) {
+      if (i < 0 || i >= songs.length) return;
+      at = i; const s = songs[i];
+      audio.src = base + '/stream/' + encodeURIComponent(s.id); audio.play().catch(() => {});
+      $('bar').hidden = false; $('pTitle').textContent = s.title; $('pArtist').textContent = s.artist || ''; $('pCover').src = art(s); $('end').textContent = fmt(s.duration);
+      document.querySelectorAll('.song').forEach((b, n) => b.classList.toggle('on', n === i));
+      if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: s.title, artist: s.artist || '', album: s.album || '', artwork: [{ src: art(s) }] });
+    }
+    const step = n => play(at + n), length = () => audio.duration || songs[at]?.duration || 0;
+    $('start').onclick = () => at < 0 ? play(0) : audio.paused ? audio.play() : audio.pause();
+    $('go').onclick = () => audio.paused ? audio.play() : audio.pause();
+    $('prev').onclick = () => audio.currentTime > 4 || !at ? audio.currentTime = 0 : step(-1);
+    $('next').onclick = () => step(1);
+    $('seek').oninput = e => { audio.currentTime = e.target.value / 1000 * length(); };
+    audio.ontimeupdate = () => { $('now').textContent = fmt(audio.currentTime); $('seek').value = length() ? audio.currentTime / length() * 1000 : 0; };
+    audio.onplay = audio.onpause = () => { $('goIcon').setAttribute('d', audio.paused ? PLAY : PAUSE); $('go').setAttribute('aria-label', audio.paused ? 'Lecture' : 'Pause'); };
+    audio.onplaying = () => { failed = 0; };
+    audio.onended = () => step(1);
+    // Un titre illisible est passé. Si tout échoue, le lien a sans doute été fermé.
+    audio.onerror = () => { if (at < 0) return; if (++failed < 3 && at + 1 < songs.length) step(1); else load(); };
+    if ('mediaSession' in navigator) for (const [k, f] of [['play', () => audio.play()], ['pause', () => audio.pause()], ['previoustrack', () => $('prev').onclick()], ['nexttrack', () => step(1)], ['seekto', d => { audio.currentTime = d.seekTime; }]]) { try { navigator.mediaSession.setActionHandler(k, f); } catch {} }
+    async function load() {
+      let d;
+      try {
+        const r = await fetch(base, { cache: 'no-store' });
+        if (r.status === 404) { audio.pause(); $('bar').hidden = $('hero').hidden = true; return message('Ce lien ne marche plus', "Il a expiré, ou la personne qui l'a créé l'a fermé."); }
+        if (!r.ok) throw 0;
+        d = await r.json();
+      } catch { return message('Le serveur ne répond pas', 'Réessaie dans un instant.'); }
+      songs = d.songs;
+      if (!songs.length) return message('Rien à écouter ici', 'Les titres de ce lien ne sont plus disponibles.');
+      document.title = d.title + ' · @@NOM@@';
+      $('cover').src = art(songs[0]); $('title').textContent = d.title;
+      $('kind').textContent = d.kind === 'album' ? 'Album partagé' : 'Playlist partagée';
+      $('info').textContent = (d.artist ? d.artist + ' · ' : '') + songs.length + (songs.length > 1 ? ' titres' : ' titre') + " · jusqu'au " + new Date(d.expires * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+      $('hero').hidden = false;
+      $('list').replaceChildren(...songs.map((s, i) => {
+        const b = document.createElement('button'), im = document.createElement('img'), t = document.createElement('span'), n = document.createElement('b'), a = document.createElement('small'), l = document.createElement('span');
+        b.className = 'song' + (i === at ? ' on' : ''); im.src = art(s); im.loading = 'lazy'; im.alt = ''; n.textContent = s.title; a.textContent = s.artist || ''; t.append(n, a);
+        l.className = 'time'; l.style.flex = 'none'; l.textContent = fmt(s.duration); b.append(im, t, l); b.onclick = () => play(i); return b;
+      }));
+    }
+    load();
+  </script>
+</body>
+</html>

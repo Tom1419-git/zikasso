@@ -6,6 +6,7 @@ mod upload;
 mod config;
 mod favorites;
 mod settings;
+mod share;
 mod torrents;
 /// Présentation du serveur auprès des services publics (catalogue, paroles, pochettes).
 pub const USER_AGENT: &str = concat!(env!("APP_SLUG"), "/", env!("CARGO_PKG_VERSION"));
@@ -59,6 +60,7 @@ struct AppState {
     playlist_meta_lock: Arc<Mutex<()>>,
     stats_lock: Arc<Mutex<()>>,
     uploads: Arc<upload::UploadGuard>,
+    shares: Arc<share::Store>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -200,6 +202,9 @@ struct UpdatePlaylistReq {
     description: Option<String>,
     cover_data_url: Option<String>,
     song_ids: Vec<String>,
+    /// Version affichée : évite d'effacer le changement d'une autre personne.
+    #[serde(default)]
+    seen: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -211,6 +216,9 @@ struct AddToPlaylistReq {
 #[derive(Deserialize)]
 struct RemoveFromPlaylistReq {
     index: usize,
+    /// Titre attendu à cette place, si la page l'indique.
+    #[serde(default)]
+    song_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -880,6 +888,7 @@ async fn forget_user(state: &AppState, user: &str) -> Result<(), StatusCode> {
         let mut all = load_all_stats(&state.data_dir)?;
         if all.remove(user).is_some() { save_all_stats(&state.data_dir, &all)?; }
     }
+    state.shares.forget(user).await?;
     let mut users = state.known_users.lock().await;
     let mut next = users.clone();
     if next.remove(user) { write_private_json(&state.data_dir.join("known_users.json"), &next)?; *users = next; }
@@ -890,7 +899,9 @@ async fn api_me(State(state): State<AppState>, headers: HeaderMap) -> Result<Jso
     let u = get_username(&headers);
     if u.is_empty() { return Err(StatusCode::UNAUTHORIZED); }
     remember_user(&state, &u).await?;
-    Ok(Json(serde_json::json!({ "username": u, "isAdmin": is_admin(&headers), "features": state.sources.features(), "account": state.auth.account_kind(&u).await })))
+    let mut features = state.sources.features();
+    features["guests"] = state.shares.guests().await.into();
+    Ok(Json(serde_json::json!({ "username": u, "isAdmin": is_admin(&headers), "features": features, "account": state.auth.account_kind(&u).await })))
 }
 
 /// Navidrome compte aussi les titres dont le fichier n'existe plus. On affiche ce qui est
@@ -916,6 +927,7 @@ async fn api_home(State(state): State<AppState>, headers: HeaderMap) -> Result<J
     let meta = load_playlists_meta(&state.data_dir)?;
     let mut pls = pls_res["playlists"]["playlist"].as_array().cloned().unwrap_or_default();
     count_playable(&nav, &owner, &mut pls).await;
+    share::extend(&state, &nav, &owner, &mut pls).await;
     for pl in &mut pls {
         if let Some(id) = pl["id"].as_str().map(|s| s.to_string()) {
             if let Some(m) = meta.get(&id) {
@@ -1067,8 +1079,11 @@ async fn api_playlist_update(
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    let (nav, owner) = personal_nav(&state, &headers).await?;
+    let share::Access { nav, actor: owner, can_edit, .. } = share::access(&state, &headers, &id).await?;
+    if !can_edit { return Err(StatusCode::FORBIDDEN); }
+    let _edit = state.shares.edit.lock().await;
     let existing_playlist = nav.call(&owner, "getPlaylist.view", &[("id".into(), id.clone())]).await?;
+    if req.seen.as_deref().is_some_and(|v| existing_playlist["playlist"]["changed"].as_str() != Some(v)) { return Err(StatusCode::CONFLICT); }
     // Ownership is enforced by Navidrome on every write, not inferred from visibility.
     if !req.song_ids.is_empty() {
         let mut params = vec![("playlistId".into(), id.clone()), ("name".into(), name.clone())];
@@ -1107,8 +1122,9 @@ async fn api_playlist_update(
         },
     );
     save_playlists_meta(&state.data_dir, &meta)?;
+    let after = nav.call(&owner, "getPlaylist.view", &[("id".into(), id.clone())]).await?;
 
-    Ok(Json(serde_json::json!({ "ok": true, "id": id })))
+    Ok(Json(serde_json::json!({ "ok": true, "id": id, "changed": after["playlist"]["changed"] })))
 }
 
 async fn api_playlist_add(
@@ -1117,7 +1133,9 @@ async fn api_playlist_add(
     Path(id): Path<String>,
     Json(req): Json<AddToPlaylistReq>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let (nav, owner) = personal_nav(&state, &headers).await?;
+    let share::Access { nav, actor: owner, can_edit, .. } = share::access(&state, &headers, &id).await?;
+    if !can_edit { return Err(StatusCode::FORBIDDEN); }
+    let _edit = state.shares.edit.lock().await;
     let mut ids = req.song_ids.unwrap_or_default();
     if let Some(s) = req.song_id {
         ids.push(s);
@@ -1137,7 +1155,13 @@ async fn api_playlist_remove(
     Path(id): Path<String>,
     Json(req): Json<RemoveFromPlaylistReq>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let (nav, owner) = personal_nav(&state, &headers).await?;
+    let share::Access { nav, actor: owner, can_edit, .. } = share::access(&state, &headers, &id).await?;
+    if !can_edit { return Err(StatusCode::FORBIDDEN); }
+    let _edit = state.shares.edit.lock().await;
+    if let Some(song) = &req.song_id {
+        let now = nav.call(&owner, "getPlaylist.view", &[("id".into(), id.clone())]).await?;
+        if now["playlist"]["entry"][req.index]["id"].as_str() != Some(song) { return Err(StatusCode::CONFLICT); }
+    }
     let res = nav.call(&owner, "updatePlaylist.view", &[("playlistId".into(), id), ("songIndexToRemove".into(), req.index.to_string())]).await?;
     Ok(Json(res))
 }
@@ -1147,8 +1171,13 @@ async fn api_playlist_delete(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let (nav, owner) = personal_nav(&state, &headers).await?;
-    let res = nav.call(&owner, "deletePlaylist.view", &[("id".into(), id.clone())]).await?;
+    let access = share::access(&state, &headers, &id).await?;
+    if !access.mine() {
+        share::left(&state, &access, &id).await?;
+        return Ok(Json(serde_json::json!({ "ok": true })));
+    }
+    let res = access.nav.call(&access.actor, "deletePlaylist.view", &[("id".into(), id.clone())]).await?;
+    share::left(&state, &access, &id).await?;
     let _meta_guard = state.playlist_meta_lock.lock().await;
     let mut meta = load_playlists_meta(&state.data_dir)?;
     meta.remove(&id);
@@ -2170,6 +2199,7 @@ async fn api_playlists(State(state): State<AppState>, headers: HeaderMap) -> Res
     let meta = load_playlists_meta(&state.data_dir)?;
     let mut pls = res["playlists"]["playlist"].as_array().cloned().unwrap_or_default();
     count_playable(&nav, &owner, &mut pls).await;
+    share::extend(&state, &nav, &owner, &mut pls).await;
     for pl in &mut pls {
         if let Some(id) = pl["id"].as_str().map(|s| s.to_string()) {
             if let Some(m) = meta.get(&id) {
@@ -2190,15 +2220,17 @@ async fn api_playlist(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let (nav, owner) = personal_nav(&state, &headers).await?;
+    let access = share::access(&state, &headers, &id).await?;
+    let (nav, owner) = (&access.nav, &access.actor);
     let mut pl = if id == favorites::ID {
-        let songs = favorites::songs(&nav, &owner).await?;
+        let songs = favorites::songs(nav, owner).await?;
         let mut card = favorites::card(&songs);
         card["entry"] = songs.into();
         card
     } else {
-        nav.call(&owner, "getPlaylist.view", &[("id".into(), id.clone())]).await?["playlist"].clone()
+        nav.call(owner, "getPlaylist.view", &[("id".into(), id.clone())]).await?["playlist"].clone()
     };
+    share::describe(&state, &access, &id, &mut pl).await;
     let meta = load_playlists_meta(&state.data_dir)?;
     if let Some(m) = meta.get(&id) {
         pl["description"] = serde_json::json!(m.description);
@@ -2510,8 +2542,8 @@ async fn api_art(
 async fn api_playlist_cover(
     State(state): State<AppState>, headers: HeaderMap, Path(id): Path<String>,
 ) -> Result<Response, StatusCode> {
-    let (nav, owner) = personal_nav(&state, &headers).await?;
-    nav.call(&owner, "getPlaylist.view", &[("id".into(), id.clone())]).await?;
+    let access = share::access(&state, &headers, &id).await?;
+    access.nav.call(&access.actor, "getPlaylist.view", &[("id".into(), id.clone())]).await?;
     let metadata = load_playlists_meta(&state.data_dir)?;
     let file = metadata.get(&id).and_then(|m| m.cover_file.as_deref()).ok_or(StatusCode::NOT_FOUND)?;
     if file.is_empty() || file.contains('/') || file.contains('\\') || file.contains("..") { return Err(StatusCode::BAD_REQUEST); }
@@ -4355,6 +4387,7 @@ async fn main() {
         playlist_meta_lock: Arc::new(Mutex::new(())),
         stats_lock: Arc::new(Mutex::new(())),
         uploads: Arc::new(upload::UploadGuard::new(upload::Limits::from_env(), Some(data_dir.join("upload-quota.json")))),
+        shares: Arc::new(share::Store::open(data_dir.join("partages.json")).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(2) })),
     };
 
     recover_personal_requests(&state).await.expect("récupération des demandes impossible");
@@ -4392,6 +4425,16 @@ async fn main() {
         .route("/api/playlists/:id/add", post(api_playlist_add))
         .route("/api/playlists/:id/remove", post(api_playlist_remove))
         .route("/api/playlists/:id/delete", post(api_playlist_delete))
+        .route("/api/playlists/:id/share", get(share::members).post(share::grant))
+        .route("/api/links", get(share::mine).post(share::create))
+        .route("/api/links/:token", axum::routing::delete(share::revoke))
+        .route("/api/shared/:token", get(share::open))
+        .route("/api/shared/:token/keep", post(share::keep))
+        .route("/api/admin/guests", post(share::set_guests))
+        .route("/p/:token", get(share::landing))
+        .route("/api/guest/:token", get(share::guest))
+        .route("/api/guest/:token/stream/:id", get(share::guest_stream))
+        .route("/api/guest/:token/art/:id", get(share::guest_art))
         .route("/api/import/text-preview", post(api_import_text_preview))
         .route("/api/import/text-start", post(api_import_text_start))
         .route("/api/catalog/search", get(api_catalog_search))
@@ -4465,6 +4508,7 @@ mod device_isolation_tests {
             in_flight: Arc::new(Mutex::new(Vec::new())), history: Arc::new(RwLock::new(Vec::new())),
             devices: Arc::new(RwLock::new(HashMap::new())), known_users: Arc::new(Mutex::new(HashSet::new())), request_journal: None, enqueue_guard: Arc::new(Mutex::new(())), playlist_meta_lock: Arc::new(Mutex::new(())), stats_lock: Arc::new(Mutex::new(())),
             uploads: Arc::new(upload::UploadGuard::new(upload::Limits::from_env(), None)),
+            shares: Arc::new(share::Store::open(std::env::temp_dir().join("partages-absent.json")).unwrap()),
         }
     }
     fn identity(user: &str) -> HeaderMap {

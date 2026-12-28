@@ -417,3 +417,9 @@ button, input, select, textarea { font-family:inherit; }
 @media (hover:hover) and (min-width:861px) { .trk .fav:not(.on) { opacity:0; } .trk:hover .fav, .trk .fav:focus-visible { opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .fav, .fav:hover, .fav:active { transition:none; transform:none; } }
 @media (min-width:861px) { .p-now .p-info { flex:0 1 auto; } }
+/* Partage */
+.share { display:grid; gap:14px; padding-bottom:22px; } .share > .btn { justify-content:center; } .share h4 { margin:6px 0 0; font-size:1rem; } .quiet { color:var(--muted); font-size:.92rem; margin:0; }
+.share .line select { flex:none; width:auto; min-width:0; padding:9px 12px; } .share .line { min-height:56px; padding:6px 0; }
+.link-row { display:grid; gap:8px; padding:14px 0; border-bottom:1px solid var(--border); } .link-row:last-child { border:0; }
+.link-top { display:flex; align-items:center; gap:8px; } .link-top > div { flex:1; min-width:0; } .link-top b { display:block; } .link-top small { color:var(--muted); }
+.link-row .input { min-width:0; width:100%; font-size:.86rem; padding:9px 12px; }

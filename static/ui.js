@@ -127,7 +127,7 @@ async function playPlaylistNow(id) {
   catch { showToast('Cette playlist n\'a pas pu se charger'); }
 }
 const plCard = p => `<div class="card" role="button" tabindex="0" onclick="openPlaylist(${jsArg(p.id)})">
-  <img class="card-img" src="${esc(plCoverUrl(p))}" loading="lazy" alt="" /><div class="card-title">${esc(p.name)}</div><div class="card-sub">${plural(p.songCount || 0, 'titre')}</div>
+  <img class="card-img" src="${esc(plCoverUrl(p))}" loading="lazy" alt="" /><div class="card-title">${esc(p.name)}</div><div class="card-sub">${p.sharedBy ? `De ${esc(p.sharedBy)} · ` : ''}${plural(p.songCount || 0, 'titre')}</div>
   ${p.songCount ? `<button class="card-play" onclick="event.stopPropagation();playPlaylistNow(${jsArg(p.id)})" aria-label="Lire ${esc(p.name)}">${ic('play', 'f')}</button>` : ''}</div>`;
 const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
 function renderHome(banner) {
@@ -204,7 +204,7 @@ function libRows() {
   const q = lib.q.toLowerCase(), ok = s => !q || s.toLowerCase().includes(q);
   const row = (act, img, a, b, c) => `<button class="lib-row ${c || ''}" title="${esc(a)}" onclick="${act}"><img src="${esc(img)}" loading="lazy" alt="" /><div><b>${esc(a)}</b><small>${esc(b)}</small></div></button>`;
   let out = '';
-  if (lib.kind === 'playlists') out = state.playlists.filter(p => ok(p.name)).map(p => row(`openPlaylist(${jsArg(p.id)})`, plCoverUrl(p), p.name, `Playlist · ${p.songCount || 0} titres`, state.view === 'playlist' && state.currentPlaylistObj?.id === p.id ? 'active' : '')).join('');
+  if (lib.kind === 'playlists') out = state.playlists.filter(p => ok(p.name)).map(p => row(`openPlaylist(${jsArg(p.id)})`, plCoverUrl(p), p.name, `${p.sharedBy ? 'De ' + p.sharedBy : p.sharedWith ? 'Partagée' : 'Playlist'} · ${plural(p.songCount || 0, 'titre')}`, state.view === 'playlist' && state.currentPlaylistObj?.id === p.id ? 'active' : '')).join('');
   else if (lib.kind === 'albums') out = state.homeAlbums.filter(a => ok(a.name + ' ' + a.artist)).map(a => row(`openAlbumByName(${jsArg(a.artist)},${jsArg(a.name)})`, artUrl(a.coverArt || a.id), a.name, a.artist)).join('');
   else out = libraryArtists().filter(a => ok(a.name)).map(a => row(`openLocalArtist(${jsArg(a.name)})`, a.cover, a.name, `Artiste · ${a.n} titre${a.n > 1 ? 's' : ''}`, 'round')).join('');
   return out || `<p style="color:var(--muted);padding:14px 10px;font-size:.92rem">${lib.q ? 'Aucun résultat.' : "Rien ici pour l'instant."}</p>`;
@@ -352,6 +352,125 @@ function onTrackChanged() {
   if (p.classList.contains('open') && p.dataset.tab === 'queue') renderPlayQueueBody();
 }
 
+/* ---------- Partage : personnes du serveur et liens ---------- */
+const plEditable = p => !!p && !p.favorites && p.canEdit !== false;
+const longDate = secs => new Date(secs * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+const linkUrl = token => `${location.origin}/p/${token}`;
+function playlistRefused(e, id) {
+  if (e.status === 409) { showToast('Quelqu\'un vient de modifier cette playlist : elle a été rechargée'); if (id) openPlaylist(id, true); }
+  else showToast(e.status === 403 ? 'Tu peux écouter cette playlist, pas la modifier' : 'La playlist n\'a pas pu être modifiée');
+}
+function askLeavePlaylist() {
+  const pl = state.currentPlaylistObj;
+  openConfirmModal('Quitter la playlist', `« ${pl.name} » disparaîtra de ton profil. ${pl.sharedBy} pourra la partager à nouveau avec toi.`, async () => {
+    try { await api(`/api/playlists/${encodeURIComponent(pl.id)}/delete`, { method: 'POST' }); } catch (e) { return playlistRefused(e); }
+    await refreshPlaylists(); nav('home');
+  }, 'Quitter');
+}
+async function copyLink(token) {
+  const url = linkUrl(token);
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); showToast('Lien copié'); }
+  catch { const f = document.querySelector(`[data-url="${token}"]`); if (f) { f.focus(); f.select(); showToast('Copie le lien sélectionné'); } }
+}
+const linkRow = (l, named) => `<div class="link-row"><div class="link-top"><div>${named ? `<b>${esc(l.title)}</b>` : ''}<small>Jusqu'au ${longDate(l.expires)}${l.guest ? ' · sans compte' : ''}</small></div>
+  <button class="act" title="Copier" aria-label="Copier le lien" onclick="copyLink('${l.token}')">${ic('link')}</button><button class="act danger" title="Fermer ce lien" aria-label="Fermer ce lien" onclick="closeLink('${l.token}',this)">${ic('trash')}</button></div>
+  <input class="input" readonly data-url="${l.token}" value="${esc(linkUrl(l.token))}" aria-label="Adresse du lien" onclick="this.select()" /></div>`;
+async function closeLink(token, btn) {
+  btn.disabled = true;
+  try { await api('/api/links/' + token, { method: 'DELETE' }); } catch (e) { if (e.status !== 404) { btn.disabled = false; return showToast(e.message); } }
+  const row = btn.closest('.link-row'), box = row.parentElement; row.remove();
+  if (!box.children.length) box.innerHTML = '<small class="quiet">Aucun lien ouvert.</small>';
+  showToast('Lien fermé : il ne marche plus');
+}
+function shareBox(title, body) {
+  const box = document.getElementById('formModal');
+  box.innerHTML = `<div class="modal modal-sm" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="modal-hdr"><h3>${esc(title)}</h3><button class="act" aria-label="Fermer" onclick="closeShare()">${ic('x')}</button></div><div class="modal-body share">${body}</div></div>`;
+  box.onclick = e => { if (e.target === box) closeShare(); };
+  box.classList.add('open');
+}
+function closeShare() { const b = document.getElementById('formModal'); b.classList.remove('open'); b.innerHTML = ''; }
+let shareTarget = null;
+const shareAlbum = () => openShare({ kind: 'album', title: state.albumHead.title, artist: state.albumHead.artist || '', songs: state.albumTracks.filter(t => t.localId).map(t => t.localId) }, state.albumHead.title);
+async function openShare(target, name) {
+  shareTarget = target;
+  const own = target.kind === 'playlist';
+  shareBox(`Partager « ${name} »`, `${own ? `<h4>Avec les comptes de ce serveur</h4><div id="sharePeople">${WAIT}</div>` : ''}
+    <h4>Avec un lien</h4><p class="quiet">Une personne qui a un compte ici l'ouvre et l'ajoute à son profil.</p>
+    <label class="field">Durée<select class="input" id="shareDays"><option value="1">1 jour</option><option value="7" selected>7 jours</option><option value="30">30 jours</option><option value="90">3 mois</option><option value="365">1 an</option></select></label>
+    ${state.features.guests ? `<div class="set-row"><div>Écoute sans compte<small>Toute personne qui a le lien peut écouter ces titres, et rien d'autre.</small></div><input type="checkbox" class="sw" id="shareGuest" aria-label="Écoute sans compte" /></div>` : ''}
+    <button class="btn btn-primary" onclick="createLink(this)">${ic('link')} Créer le lien</button><div id="shareLinks"></div>`);
+  if (own) loadPeople(target.id);
+  loadLinks();
+}
+async function loadLinks() {
+  const box = document.getElementById('shareLinks'), t = shareTarget;
+  try {
+    const { links } = await api('/api/links');
+    if (box?.isConnected) box.innerHTML = links.filter(l => t.kind === 'playlist' ? l.playlist === t.id : l.kind === 'album' && l.title === t.title).map(l => linkRow(l)).join('');
+  } catch {}
+}
+async function loadPeople(id) {
+  const box = document.getElementById('sharePeople');
+  let people;
+  try { people = (await api(`/api/playlists/${encodeURIComponent(id)}/share`)).people; } catch (e) { box.textContent = e.message; return; }
+  box.innerHTML = people.length ? people.map(p => `<div class="line"><span class="avatar">${esc(p.name[0].toUpperCase())}</span><div><b>${esc(p.name)}</b></div>
+    <select class="input" aria-label="Droit de ${esc(p.name)}" data-was="${p.access}" onchange="setAccess(this,${jsArg(id)},${jsArg(p.name)})">${[['none', 'Pas d\'accès'], ['read', 'Écoute'], ['write', 'Modification']].map(([v, t]) => `<option value="${v}" ${v === p.access ? 'selected' : ''}>${t}</option>`).join('')}</select></div>`).join('')
+    : '<p class="quiet">Tu es la seule personne à avoir un compte ici.</p>';
+}
+async function setAccess(sel, id, user) {
+  sel.disabled = true;
+  try { await postJson(`/api/playlists/${encodeURIComponent(id)}/share`, { user, access: sel.value }); sel.dataset.was = sel.value; showToast(sel.value === 'none' ? `${user} n'a plus accès` : `Partagée avec ${user}`); refreshPlaylists(); }
+  catch (e) { sel.value = sel.dataset.was; showToast(e.message); }
+  sel.disabled = false;
+}
+async function createLink(btn) {
+  btn.disabled = true;
+  try {
+    const l = await postJson('/api/links', { ...shareTarget, days: +document.getElementById('shareDays').value, guest: !!document.getElementById('shareGuest')?.checked });
+    await loadLinks(); await copyLink(l.token);
+  } catch (e) { showToast(e.message); }
+  btn.disabled = false;
+}
+async function openMyLinks() {
+  shareBox('Liens de partage', `<div id="myLinks">${WAIT}</div>`);
+  const box = document.getElementById('myLinks');
+  try { const { links } = await api('/api/links'); box.innerHTML = links.map(l => linkRow(l, true)).join('') || '<small class="quiet">Aucun lien ouvert.</small>'; }
+  catch (e) { box.textContent = e.message; }
+}
+async function setGuests(sw) {
+  sw.disabled = true;
+  try { await postJson('/api/admin/guests', { on: sw.checked }); state.features.guests = sw.checked; showToast(sw.checked ? 'Écoute sans compte autorisée' : 'Écoute sans compte éteinte'); }
+  catch (e) { sw.checked = !sw.checked; showToast(e.message); }
+  sw.disabled = false;
+}
+async function openShared(token, skipPush) {
+  state.view = 'shared';
+  const serial = pushRoute('partage/' + token, { view: 'shared', id: token }, skipPush);
+  const el = document.getElementById('mainView');
+  el.innerHTML = skeleton('hero');
+  let d;
+  try { d = await api('/api/shared/' + encodeURIComponent(token)); }
+  catch (e) {
+    if (serial !== viewSerial) return;
+    if (e.status !== 404) return pageError();
+    el.innerHTML = empty('link', 'Ce lien ne marche plus', 'Il a expiré, ou la personne qui l\'a créé l\'a fermé.', '<button class="btn btn-primary" onclick="nav(\'home\')">Retour à l\'accueil</button>'); return;
+  }
+  if (serial !== viewSerial) return;
+  state.sharedSongs = d.songs;
+  setTL('shr', d.songs, 'nd');
+  el.innerHTML = `<div class="pl-hero"><img class="pl-cover" src="${d.songs[0] ? artUrl(d.songs[0].id) : '/logo.png'}" alt="" /><div class="pl-meta">
+      <div class="pl-badge">${d.kind === 'album' ? 'Album partagé' : 'Playlist partagée'} · ${plural(d.songs.length, 'titre')}</div><div class="pl-title">${esc(d.title)}</div>
+      <div class="pl-desc">${d.artist ? esc(d.artist) + ' · ' : ''}${d.mine ? 'Ton lien' : `Partagé par ${esc(d.by)}`}, ouvert jusqu'au ${longDate(d.expires)}</div>
+      <div class="pl-actions">${d.songs.length ? `<button class="btn btn-primary" onclick="playSongList(state.sharedSongs, 0)">${ic('play', 'f')} Lire</button>` : ''}${d.songs.length && !d.mine ? `<button class="btn btn-ghost" onclick="keepShared(${jsArg(token)},this)">${ic('plus')} Ajouter à mon profil</button>` : ''}</div></div></div>
+    ${d.songs.length ? `<div class="trk-head"><span style="width:26px;text-align:center">#</span><span style="flex:1">Titre</span><span>Durée</span></div><div class="trk-list">${d.songs.map((s, i) => trkRow('shr', i, { num: i + 1 })).join('')}</div>` : empty('music', 'Rien à écouter ici', 'Les titres de ce lien ne sont plus dans la bibliothèque.')}`;
+}
+async function keepShared(token, btn) {
+  btn.disabled = true;
+  try { const p = await postJson(`/api/shared/${encodeURIComponent(token)}/keep`, {}); await refreshPlaylists(); showToast(`« ${p.name} » est dans tes playlists`); openPlaylist(p.id); }
+  catch (e) { btn.disabled = false; showToast(e.message); }
+}
+
 /* ---------- Réglages ---------- */
 let installPrompt = null;
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (state.view === 'settings') renderSettings(); });
@@ -371,7 +490,7 @@ function renderSettings() {
     <h2>Application</h2>${row('Installer @@NOM@@', how, installPrompt ? `<button class="btn btn-primary btn-sm" onclick="installApp()">Installer</button>` : '')}
     ${go('Musique hors ligne', 'Écoute sans réseau sur cet appareil.', "nav('offline')")}
     <h2>Écoute</h2>${go('Égaliseur', 'Profils sonores et volume homogène.', 'openEqModal()')}${go('Fondu enchaîné', 'Transition entre les titres.', 'openFadeModal()')}${go('Minuteur', 'Arrêt automatique de la lecture.', 'openSleepModal()')}${go('Appareils', 'Continuer sur un autre appareil.', 'openDevicesModal()')}
-    <h2>Compte</h2>${row('Session', esc(state.user), '<button class="btn btn-ghost btn-sm" onclick="logout()">Se déconnecter</button>')}${state.account === 'local' ? `${row('Mot de passe', '8 caractères au minimum.', '<button class="btn btn-ghost btn-sm" onclick="askPassword()">Changer</button>')}` : ''}${go('Profil et statistiques', esc(state.user), "nav('profile')")}${go('Importer', 'Playlist Spotify, Apple Music, texte ou fichiers.', "nav('import')")}${state.isAdmin ? go('Sources', 'Soulseek, torrents et podcasts.', "nav('sources')") + go('Administration', 'Comptes, bibliothèque et état des services.', "nav('admin')") : ''}
+    <h2>Compte</h2>${row('Session', esc(state.user), '<button class="btn btn-ghost btn-sm" onclick="logout()">Se déconnecter</button>')}${state.account === 'local' ? `${row('Mot de passe', '8 caractères au minimum.', '<button class="btn btn-ghost btn-sm" onclick="askPassword()">Changer</button>')}` : ''}${go('Profil et statistiques', esc(state.user), "nav('profile')")}${go('Liens de partage', 'Ceux que tu as créés, avec leur date de fin.', 'openMyLinks()')}${go('Importer', 'Playlist Spotify, Apple Music, texte ou fichiers.', "nav('import')")}${state.isAdmin ? go('Sources', 'Soulseek, torrents et podcasts.', "nav('sources')") + go('Administration', 'Comptes, bibliothèque et état des services.', "nav('admin')") : ''}
     <div class="hide-sm"><h2>Raccourcis clavier</h2>${[['Lecture / pause', 'Espace'], ['Titre suivant, précédent', 'N, P'], ['Avancer, reculer de 10 s', '→, ←'], ['Volume', '↑, ↓'], ['Rechercher', '/'], ['File, paroles', 'Q, L'], ['Lecteur plein écran', 'F'], ['Fermer', 'Échap']].map(([a, b]) => row(a, '', `<span>${b.split(', ').map(k => `<kbd>${k}</kbd>`).join(' ')}</span>`)).join('')}</div></div>`;
 }
 

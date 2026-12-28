@@ -102,6 +102,7 @@ fn check_password(p: &str) -> Result<(), ApiError> {
 }
 
 impl Auth {
+    pub async fn names(&self) -> Vec<String> { self.lock_users().await.0.keys().cloned().collect() }
     /// Sans aucun compte : un nouveau code à afficher dans le journal.
     pub async fn setup_code(&self) -> Option<String> {
         if !self.lock_users().await.0.is_empty() { return None; }
@@ -170,7 +171,7 @@ impl Auth {
         write_private_json(&self.sessions_path, &*s).map_err(io_err)
     }
     /// (nom, administrateur) de la session portée par la requête.
-    async fn identify(&self, headers: &HeaderMap) -> Option<(String, bool)> {
+    pub async fn identify(&self, headers: &HeaderMap) -> Option<(String, bool)> {
         let key = digest(&cookie(headers, COOKIE)?);
         let now = now_secs();
         let user = {
@@ -241,6 +242,8 @@ fn is_public(path: &str) -> bool {
     matches!(path, "/" | "/login" | "/healthz" | "/logo.png" | "/logo-petit.png" | "/manifest.json" | "/sw.js" | "/offline.js" | "/ui.css" | "/ui.js"
         | "/polices/titre.woff2" | "/polices/titre-ext.woff2" | "/polices/texte.woff2" | "/polices/texte-ext.woff2"
         | "/api/auth/status" | "/api/auth/setup" | "/api/auth/login" | "/api/auth/logout" | "/api/auth/oidc/start" | "/api/auth/oidc/callback")
+        // Liens de partage : chaque fonction vérifie elle-même le lien.
+        || path.starts_with("/p/") || path.starts_with("/api/guest/")
 }
 
 pub async fn guard(State(st): State<AppState>, mut req: Request, next: Next) -> Response {

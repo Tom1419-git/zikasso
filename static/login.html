@@ -97,6 +97,9 @@
       'sso-nom-pris': "Un autre compte @@NOM@@ porte déjà ce nom. Demande à la personne qui gère le serveur.",
     };
     let setup = false;
+    // Lien de partage ouvert sans être connecté : l'application y revient ensuite.
+    const next = new URLSearchParams(location.search).get('suite');
+    if (/^[\w-]{20,64}$/.test(next || '')) { try { sessionStorage.setItem('app_suite', next); } catch {} history.replaceState(null, '', '/login'); }
     const showError = text => { $('error').textContent = text; $('error').hidden = !text; };
     async function start() {
       let s;
@@ -113,6 +116,7 @@
         $('password').minLength = 8;
         $('password').autocomplete = 'new-password';
       } else $('intro').textContent = s.local ? 'Entre ton nom et ton mot de passe.' : 'Ce serveur utilise un service de connexion unique.';
+      if (next && !setup) $('intro').textContent = 'Connecte-toi pour ouvrir ce qui t\'a été partagé.';
       $('form').hidden = !(setup || s.local);
       if (s.sso) {
         $('sso').textContent = 'Continuer avec ' + s.sso;

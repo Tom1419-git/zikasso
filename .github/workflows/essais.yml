@@ -80,7 +80,7 @@ jobs:
       - run: docker compose up -d --wait --wait-timeout 300 navidrome zikasso
       - run: |
           export CODE=$(docker compose logs --no-color zikasso | sed -n 's/.*Setup code : //p' | tail -1)
-          docker compose run --rm essai
+          docker compose run --rm --no-deps essai # sans relancer l'application, qui changerait de code
       - if: always()
         run: docker compose logs --no-color --tail 40
 
