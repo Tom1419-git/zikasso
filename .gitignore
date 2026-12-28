@@ -5,3 +5,5 @@
 /downloads
 /podcasts
 __pycache__/
+.env*
+!.env.example

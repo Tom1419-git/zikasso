@@ -1,0 +1,32 @@
+# Essai du SSO avec un vrai Keycloak. Valeurs d'essai, sans aucune utilité ailleurs.
+#   docker compose -f compose.yml -f tests/compose.keycloak.yml up -d --wait keycloak zikasso
+#   docker compose -f compose.yml -f tests/compose.keycloak.yml run --rm essai
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: [start-dev, --import-realm]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: essai
+      KC_HEALTH_ENABLED: "true"
+    volumes: ["./tests/keycloak:/opt/keycloak/data/import:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 3s
+      retries: 60
+  zikasso:
+    depends_on:
+      keycloak: { condition: service_healthy }
+    environment:
+      APP_PUBLIC_URL: http://zikasso:4534
+      APP_OIDC_ISSUER: http://keycloak:8080/realms/essai
+      APP_OIDC_CLIENT_ID: musique
+      APP_OIDC_CLIENT_SECRET: secret-essai
+      APP_OIDC_ADMIN_GROUP: musique-admin
+      APP_OIDC_ALLOWED_GROUP: musique
+  essai:
+    profiles: [essai]
+    image: python:3.14-alpine
+    volumes: ["./tests:/tests:ro"]
+    environment: { PYTHONDONTWRITEBYTECODE: "1" }
+    command: [python3, /tests/oidc.py, "http://zikasso:4534", alice, essai-alice, admin, bob, essai-bob, membre, eve, essai-eve, refus]

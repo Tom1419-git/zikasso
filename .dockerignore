@@ -1,0 +1,9 @@
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!src
+!static
+!marque
+!outils/tagger.py
+**/.claude

@@ -20,7 +20,7 @@ pub async fn run(command: &Path, data_dir: &Path, music_dir: &Path, artist: &str
 pub fn command(path: &Path) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new(path);
     cmd.kill_on_drop(true).stdin(std::process::Stdio::null());
-    for (k, _) in std::env::vars_os() { if k.to_string_lossy().starts_with("APP_") { cmd.env_remove(k); } }
+    for (k, _) in std::env::vars_os() { let n = k.to_string_lossy(); if ["APP_", "SLSKD_", "SOULSEEK_"].iter().any(|p| n.starts_with(p)) { cmd.env_remove(&k); } }
     cmd
 }
 

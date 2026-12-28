@@ -1,0 +1,24 @@
+{
+  "realm": "essai",
+  "enabled": true,
+  "sslRequired": "none",
+  "groups": [{ "name": "musique" }, { "name": "musique-admin" }],
+  "users": [
+    { "username": "alice", "enabled": true, "emailVerified": true, "email": "alice@example.org", "firstName": "Alice", "lastName": "Essai", "credentials": [{ "type": "password", "value": "essai-alice" }], "groups": ["/musique", "/musique-admin"] },
+    { "username": "bob", "enabled": true, "emailVerified": true, "email": "bob@example.org", "firstName": "Bob", "lastName": "Essai", "credentials": [{ "type": "password", "value": "essai-bob" }], "groups": ["/musique"] },
+    { "username": "eve", "enabled": true, "emailVerified": true, "email": "eve@example.org", "firstName": "Eve", "lastName": "Essai", "credentials": [{ "type": "password", "value": "essai-eve" }] }
+  ],
+  "clients": [
+    {
+      "clientId": "musique",
+      "secret": "secret-essai",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "redirectUris": ["http://zikasso:4534/api/auth/oidc/callback"],
+      "protocolMappers": [
+        { "name": "groups", "protocol": "openid-connect", "protocolMapper": "oidc-group-membership-mapper", "config": { "claim.name": "groups", "full.path": "false", "id.token.claim": "true", "userinfo.token.claim": "true" } }
+      ]
+    }
+  ]
+}

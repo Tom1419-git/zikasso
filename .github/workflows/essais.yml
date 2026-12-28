@@ -1,0 +1,107 @@
+name: Essais
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: Secrets et données personnelles
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Clés et mots de passe, tout l'historique
+        run: docker run --rm -v "$PWD:/depot:ro" zricethezav/gitleaks:v8.30.1 git /depot --redact --no-banner
+      - name: Données personnelles, tout l'historique
+        run: python3 tests/donnees_perso.py
+
+  serveur:
+    name: Tests du serveur
+    runs-on: ubuntu-24.04
+    container: rust:1.100.1-alpine3.24
+    steps:
+      - run: apk add --no-cache build-base git ffmpeg python3
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            /usr/local/cargo/registry
+            target
+          key: rust-1.100.1-${{ hashFiles('Cargo.lock') }}
+      - run: rustup component add clippy
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+
+  installation:
+    name: Installation neuve, comme dans le README
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - run: cp .env.example .env
+      - run: docker compose up -d --wait --wait-timeout 300 navidrome zikasso
+      - name: Essai complet
+        run: python3 tests/e2e.py http://127.0.0.1:4534
+      - name: Redémarrage, sauvegarde et mot de passe perdu
+        run: |
+          docker compose down
+          sudo tar czf sauvegarde.tar.gz .env data
+          sudo rm -rf data
+          sudo tar xzf sauvegarde.tar.gz
+          docker compose up -d --wait --wait-timeout 120 navidrome zikasso
+          docker compose exec -T zikasso serveur reset-password alice | grep -q provisoire
+          curl -fsS http://127.0.0.1:4534/api/auth/status | grep -q '"setup":false'
+      - name: Droits des fichiers et utilisateur sans privilège
+        run: |
+          test "$(stat -c %u data/app/users.json)" = 1000
+          test "$(docker compose exec -T zikasso id -u)" = 1000
+          test "$(docker compose exec -T navidrome id -u)" = 1000
+      - if: always()
+        run: docker compose ps -a; docker compose logs --no-color --tail 60
+
+  sso:
+    name: SSO avec un vrai Keycloak
+    runs-on: ubuntu-24.04
+    env:
+      COMPOSE_FILE: compose.yml:tests/compose.keycloak.yml
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose up -d --wait --wait-timeout 400 keycloak navidrome zikasso
+      - run: docker compose run --rm essai
+      - if: always()
+        run: docker compose logs --no-color --tail 40
+
+  outils:
+    name: Vrais slskd, Prowlarr et qBittorrent
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+      - name: Démarrage du profil sources
+        run: |
+          cp .env.example .env
+          echo "SLSKD_API_KEY=$(openssl rand -hex 16)" >> .env
+          docker compose --profile sources up -d
+      - name: Connexion à chaque outil
+        run: |
+          for i in $(seq 60); do
+            PROWLARR_KEY=$(docker compose exec -T prowlarr sed -n 's:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p' /config/config.xml 2>/dev/null || true)
+            QBIT_PASSWORD=$(docker compose logs --no-color qbittorrent | sed -n 's/.*temporary password.*: *\([^ ]*\) *$/\1/p' | tail -1)
+            [ -n "$PROWLARR_KEY" ] && [ -n "$QBIT_PASSWORD" ] && curl -fsS -o /dev/null http://127.0.0.1:4534/healthz && break
+            sleep 3
+          done
+          SLSKD_API_KEY=$(sed -n 's/^SLSKD_API_KEY=//p' .env)
+          echo "::add-mask::$PROWLARR_KEY"; echo "::add-mask::$QBIT_PASSWORD"; echo "::add-mask::$SLSKD_API_KEY"
+          export PROWLARR_KEY QBIT_PASSWORD SLSKD_API_KEY
+          python3 tests/outils_reels.py http://127.0.0.1:4534
+      - if: always()
+        run: docker compose --profile sources ps -a; docker compose logs --no-color --tail 40 zikasso preparation
