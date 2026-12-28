@@ -140,7 +140,7 @@ function renderHome(banner) {
     if (c.type === 'playlist') { const p = state.playlists.find(x => x.id === c.id); if (p) push(c.k, tile(plCoverUrl(p), p.name, `openPlaylist(${jsArg(p.id)})`)); }
     else push(c.k, tile(c.cover, c.name, `openAlbumByName(${jsArg(c.artist)},${jsArg(c.name)})`));
   }
-  for (const p of state.playlists) push('p' + p.id, tile(plCoverUrl(p), p.name, `openPlaylist(${jsArg(p.id)})`));
+  for (const p of state.playlists) if (!p.favorites || p.songCount) push('p' + p.id, tile(plCoverUrl(p), p.name, `openPlaylist(${jsArg(p.id)})`));
   for (const a of state.homeAlbums) push('a' + a.artist + a.name, tile(artUrl(a.coverArt || a.id), a.name, `openAlbumByName(${jsArg(a.artist)},${jsArg(a.name)})`));
   const songs = state.homeSongs.slice(0, 12);
   setTL('home', songs, 'nd');
@@ -324,7 +324,28 @@ function markPlaying() {
   const id = state.playQueue[state.playIdx]?.id;
   document.querySelectorAll('.trk[data-id]').forEach(e => e.classList.toggle('now', !!id && e.dataset.id === id));
 }
+
+/* ---------- Favoris ---------- */
+const favLabel = on => on ? 'Retirer des favoris' : 'Ajouter aux favoris';
+const favBtn = id => { const on = state.favs.has(id); return `<button class="fav ${on ? 'on' : ''}" data-fav="${esc(id)}" onclick="event.stopPropagation();toggleFav(this.dataset.fav)" title="${favLabel(on)}" aria-label="${favLabel(on)}" aria-pressed="${on}">${ic('heart', on ? 'f' : '')}</button>`; };
+const songFav = q => state.authenticated && q?.id && q.type !== 'podcast' ? favBtn(q.id) : '';
+function markFavs() {
+  document.querySelectorAll('[data-fav]').forEach(b => { b.outerHTML = favBtn(b.dataset.fav); });
+  const cur = state.playQueue[state.playIdx];
+  for (const id of ['pFav', 'npFav']) document.getElementById(id).innerHTML = songFav(cur);
+}
+async function toggleFav(id) {
+  const on = !state.favs.has(id), apply = v => { v ? state.favs.add(id) : state.favs.delete(id); markFavs(); };
+  apply(on);
+  try { await api('/api/favorites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, on }) }); }
+  catch { apply(!on); showToast('Le favori n\'a pas pu être enregistré'); return; }
+  showToast(on ? 'Ajouté aux favoris' : 'Retiré des favoris');
+  const p = state.playlists.find(x => x.favorites);
+  if (p) { p.songCount = state.favs.size; refreshLibrary(); }
+  if (state.view === 'playlist' && state.currentPlaylistObj?.favorites) openPlaylist(state.currentPlaylistObj.id, true);
+}
 function onTrackChanged() {
+  markFavs();
   markPlaying(); refreshTint();
   if (lyricsVisible()) loadLyrics();
   const p = document.getElementById('panel');

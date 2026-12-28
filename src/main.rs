@@ -4,6 +4,7 @@ mod safe_fetch;
 mod requests;
 mod upload;
 mod config;
+mod favorites;
 mod settings;
 mod torrents;
 /// Présentation du serveur auprès des services publics (catalogue, paroles, pochettes).
@@ -801,6 +802,10 @@ async fn ui_css() -> impl IntoResponse {
     ([ (header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate") ], include_str!(concat!(env!("OUT_DIR"), "/ui.css")))
 }
 
+async fn favorites_cover() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, "private, max-age=86400")], include_str!(concat!(env!("OUT_DIR"), "/favoris.svg")))
+}
+
 async fn ui_js() -> impl IntoResponse {
     ([ (header::CONTENT_TYPE, "application/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache, no-store, must-revalidate") ], include_str!(concat!(env!("OUT_DIR"), "/ui.js")))
 }
@@ -945,7 +950,10 @@ async fn api_home(State(state): State<AppState>, headers: HeaderMap) -> Result<J
         }
     }
 
+    let fav = favorites::songs(&nav, &owner).await?;
+    pls.insert(0, favorites::card(&fav));
     Ok(Json(serde_json::json!({
+        "favorites": favorites::ids(&fav),
         "playlists": pls,
         "albums": albums,
         "suggested": suggested,
@@ -1117,6 +1125,7 @@ async fn api_playlist_add(
     if ids.is_empty() {
         return Ok(Json(serde_json::json!({ "ok": true })));
     }
+    if id == favorites::ID { return favorites::set(&nav, &owner, ids, true).await.map(Json); }
     let mut params = vec![("playlistId".into(), id)];
     for id in ids { params.push(("songIdToAdd".into(), id)); }
     Ok(Json(nav.call(&owner, "updatePlaylist.view", &params).await?))
@@ -2171,7 +2180,9 @@ async fn api_playlists(State(state): State<AppState>, headers: HeaderMap) -> Res
             }
         }
     }
-    Ok(Json(serde_json::json!({ "playlists": pls })))
+    let fav = favorites::songs(&nav, &owner).await?;
+    pls.insert(0, favorites::card(&fav));
+    Ok(Json(serde_json::json!({ "favorites": favorites::ids(&fav), "playlists": pls })))
 }
 
 async fn api_playlist(
@@ -2180,8 +2191,14 @@ async fn api_playlist(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let (nav, owner) = personal_nav(&state, &headers).await?;
-    let res = nav.call(&owner, "getPlaylist.view", &[("id".into(), id.clone())]).await?;
-    let mut pl = res["playlist"].clone();
+    let mut pl = if id == favorites::ID {
+        let songs = favorites::songs(&nav, &owner).await?;
+        let mut card = favorites::card(&songs);
+        card["entry"] = songs.into();
+        card
+    } else {
+        nav.call(&owner, "getPlaylist.view", &[("id".into(), id.clone())]).await?["playlist"].clone()
+    };
     let meta = load_playlists_meta(&state.data_dir)?;
     if let Some(m) = meta.get(&id) {
         pl["description"] = serde_json::json!(m.description);
@@ -4357,6 +4374,8 @@ async fn main() {
         .route("/sw.js", get(sw_js))
         .route("/offline.js", get(offline_js))
         .route("/ui.css", get(ui_css))
+        .route("/favoris.svg", get(favorites_cover))
+        .route("/api/favorites", post(favorites::change))
         .route("/polices/:name", get(font))
         .route("/ui.js", get(ui_js))
         .route("/api/me", get(api_me))

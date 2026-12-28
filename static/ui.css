@@ -406,3 +406,14 @@ button, input, select, textarea { font-family:inherit; }
   .modal .pl-col-box { height:230px; }
 }
 @media (min-width:821px) and (max-width:1120px) { .brand { font-size:0; } .nav-btn.active::before { left:-8px; } }
+
+/* Favoris */
+.fav { width:34px; height:34px; flex:0 0 34px; border:0; border-radius:50%; background:none; color:var(--muted); display:grid; place-items:center; cursor:pointer; transition:transform .15s, color .15s, opacity .15s; }
+.fav:hover { color:var(--text); transform:scale(1.12); }
+.fav.on { color:var(--f2, var(--accent)); }
+.fav:active { transform:scale(.86); }
+#npFav .fav { width:46px; height:46px; } #npFav .ic { width:26px; height:26px; }
+.np-line { display:flex; align-items:center; justify-content:space-between; gap:12px; } .np-line > div { min-width:0; }
+@media (hover:hover) and (min-width:861px) { .trk .fav:not(.on) { opacity:0; } .trk:hover .fav, .trk .fav:focus-visible { opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .fav, .fav:hover, .fav:active { transition:none; transform:none; } }
+@media (min-width:861px) { .p-now .p-info { flex:0 1 auto; } }

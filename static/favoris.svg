@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<path fill="@@FACETTE_2@@" d="M0 0h512v512H0z"/>
+<path fill="@@FACETTE_1@@" d="M0 0h300L120 230 0 260z"/>
+<path fill="@@FACETTE_3@@" d="M0 512V360l170-90 130 242z"/>
+<path fill="@@FOND@@" opacity=".16" d="M512 0v210L330 120 300 0z"/>
+<path fill="@@FOND@@" d="M256 396C120 306 92 246 92 198c0-46 36-80 80-80 36 0 66 20 84 52 18-32 48-52 84-52 44 0 80 34 80 80 0 48-28 108-164 198z"/>
+<path fill="#f7eef9" d="M256 170c18-32 48-52 84-52 44 0 80 34 80 80l-64-26z"/>
+</svg>
