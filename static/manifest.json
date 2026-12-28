@@ -19,7 +19,7 @@
       "purpose": "any"
     },
     {
-      "src": "/logo.png",
+      "src": "/logo-masque.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

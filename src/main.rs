@@ -806,6 +806,13 @@ async fn logo_small_png() -> impl IntoResponse {
     )
 }
 
+async fn logo_mask_png() -> impl IntoResponse {
+    (
+        [(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=86400")],
+        include_bytes!("../marque/logo-masque.png").as_slice(),
+    )
+}
+
 async fn manifest_json(headers: HeaderMap) -> impl IntoResponse {
     (
         [
@@ -4420,6 +4427,7 @@ async fn main() {
         .merge(auth::routes())
         .route("/logo.png", get(logo_png))
         .route("/logo-petit.png", get(logo_small_png))
+        .route("/logo-masque.png", get(logo_mask_png))
         .route("/manifest.json", get(manifest_json))
         .route("/sw.js", get(sw_js))
         .route("/offline.js", get(offline_js))
