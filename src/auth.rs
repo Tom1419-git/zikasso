@@ -256,6 +256,7 @@ pub async fn guard(State(st): State<AppState>, mut req: Request, next: Next) -> 
     let refuse = |r: ApiError| async move { let r = r.into_response(); if english { i18n::answer("", r).await } else { r } };
     if !safe && !same_origin(req.headers(), &st.cfg) { return refuse(err(StatusCode::FORBIDDEN, "Requête refusée.")).await; }
     if !st.sources.allows(req.uri().path()) { return StatusCode::NOT_FOUND.into_response(); }
+    if !safe && st.sources.waits(&path) { return refuse(err(StatusCode::SERVICE_UNAVAILABLE, "Serveur de secours : cette action sera de nouveau possible au retour du serveur principal.")).await; }
     // Pages communes à tous, mais dans la langue du compte s'il y en a un.
     if matches!(path.as_str(), "/" | "/ui.js" | "/offline.js" | "/manifest.json") { user = st.auth.identify(req.headers()).await.map(|u| u.0); }
     if !is_public(&path) {

@@ -1,5 +1,6 @@
 {
  "identiques": [
+  "login?sortie",
   "@@FOND@@",
   "Podcasts",
   "Admin",
@@ -437,6 +438,9 @@
   "Téléchargement": "Downloading",
   "Importé": "Imported",
   "Aucun téléchargement": "No downloads",
+  "Téléchargements en pause": "Downloads paused",
+  "Tes demandes sont gardées. Elles partiront au retour du serveur principal.": "Your requests are saved. They will start when the main server is back.",
+  "Demande gardée pour plus tard": "Request saved for later",
   "Demande un titre ci-dessus, ou depuis la recherche": "Request a track above, or from the search",
   "ancien import": "older import",
   "Aucun téléchargement en attente": "No download waiting",
@@ -780,6 +784,7 @@
   "Ce nom est réservé.": "This name is reserved.",
   "Requête refusée.": "Request refused.",
   "Connexion requise.": "Sign-in required.",
+  "Serveur de secours : cette action sera de nouveau possible au retour du serveur principal.": "Backup server: this will be available again when the main server is back.",
   "La connexion par mot de passe est désactivée.": "Password sign-in is turned off.",
   "Le serveur est déjà installé : connecte-toi.": "The server is already set up: sign in.",
   "Trop d'essais. Réessaie dans 15 minutes.": "Too many attempts. Try again in 15 minutes.",

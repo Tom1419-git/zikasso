@@ -1615,7 +1615,7 @@
     }
     async function logout() {
       try { window.AppOffline?.lock(); await api('/api/auth/logout', { method: 'POST' }); } catch {}
-      location.replace('/login');
+      location.replace('/login?sortie');
     }
 
     async function adminSelectUser(user) {
@@ -2123,6 +2123,7 @@
           <div class="stat-card"><div class="stat-label">Terminés</div><div class="stat-val">${doneCount}</div></div>
           <div class="stat-card"><div class="stat-label">Échecs</div><div class="stat-val" style="color:${failCount ? 'var(--danger)' : 'var(--text)'}">${failCount}</div></div>
         </div>
+        ${state.features.paused ? `<div class="panelbox" style="margin-bottom:16px"><div class="line"><div><b>Téléchargements en pause</b><small>Tes demandes sont gardées. Elles partiront au retour du serveur principal.</small></div></div></div>` : ''}
         ${!a.length && !r.length ? empty('down', 'Aucun téléchargement', 'Demande un titre ci-dessus, ou depuis la recherche.') : `<h2>En cours</h2>
         <div class="box">${a.length ? a.map(x => {
           const b = queueBadgeMeta(x);
@@ -2289,7 +2290,7 @@
 
     async function startDownload(btn, url, body) {
       btn.disabled = true; btn.textContent = 'Envoi...';
-      try { await postJson(url, body); btn.textContent = 'En file'; showToast('Téléchargement lancé'); refreshQueueBadge(); }
+      try { await postJson(url, body); btn.textContent = 'En file'; showToast(state.features.paused ? 'Demande gardée pour plus tard' : 'Téléchargement lancé'); refreshQueueBadge(); }
       catch (e) { btn.disabled = false; btn.textContent = 'Réessayer'; showToast(e.message); }
     }
     function downloadSlsk(i, btn) {

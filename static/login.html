@@ -131,6 +131,12 @@
         if (!$('form').hidden) $('sso').classList.add('second');
       }
       const code = new URLSearchParams(location.search).get('erreur');
+      // Connexion unique seulement : on y va sans clic, sauf après une erreur, une déconnexion ou un essai tout récent.
+      if (s.sso && !s.local && !code && !new URLSearchParams(location.search).has('sortie')) {
+        let last = 0;
+        try { last = +sessionStorage.getItem('app_sso') || 0; sessionStorage.setItem('app_sso', Date.now()); } catch { last = Date.now(); }
+        if (Date.now() - last > 20000) return location.replace('/api/auth/oidc/start');
+      }
       if (code) { showError(ERRORS[code] || 'La connexion a échoué.'); history.replaceState(null, '', '/login'); }
       if (!$('form').hidden) $(setup ? 'code' : 'username').focus();
     }

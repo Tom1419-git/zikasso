@@ -48,7 +48,7 @@ pub struct Sources {
 impl Sources {
     fn from_env(c: &Config) -> Self {
         Sources { slskd: Source::from_env(&c.slskd), prowlarr: Source::from_env(&c.prowlarr), qbittorrent: Source::from_env(&c.qbittorrent),
-            audiobookshelf: Source::from_env(&c.podcasts), torrent_path: c.torrents_dir.to_string_lossy().into(), order: TIERS.map(String::from).to_vec() }
+            audiobookshelf: Source::from_env(&c.podcasts), torrent_path: c.qbittorrent_dir.clone(), order: TIERS.map(String::from).to_vec() }
     }
     pub fn torrents(&self) -> bool { self.prowlarr.enabled() && self.qbittorrent.enabled() }
     fn get(&self, name: &str) -> Option<&Source> {
@@ -59,7 +59,7 @@ impl Sources {
     }
 }
 
-pub struct Store { path: PathBuf, now: RwLock<Arc<Sources>>, extra: bool, recognize: bool, catalog: bool }
+pub struct Store { path: PathBuf, now: RwLock<Arc<Sources>>, extra: bool, recognize: bool, catalog: bool, standby: bool }
 impl Store {
     pub fn open(cfg: &Config) -> Result<Self, String> {
         let path = cfg.data_dir.join("sources.json");
@@ -68,16 +68,20 @@ impl Store {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Sources::from_env(cfg),
             Err(e) => return Err(format!("sources.json : {e}")),
         };
-        Ok(Store { path, now: RwLock::new(Arc::new(now)), extra: cfg.source_command.is_some(), recognize: cfg.recognize_command.is_some(), catalog: cfg.external_metadata })
+        Ok(Store { path, now: RwLock::new(Arc::new(now)), extra: cfg.source_command.is_some(), recognize: cfg.recognize_command.is_some(), catalog: cfg.external_metadata, standby: cfg.standby })
     }
     #[cfg(test)]
     pub fn for_tests() -> Self { Self::open(&Config::for_tests()).unwrap() }
     pub fn get(&self) -> Arc<Sources> { self.now.read().unwrap().clone() }
-    pub fn downloads(&self) -> bool { let s = self.get(); s.slskd.enabled() || s.torrents() || self.extra }
+    pub fn downloads(&self) -> bool { let s = self.get(); s.slskd.enabled() || s.torrents() || self.extra || self.standby }
     pub fn features(&self) -> Value {
         let s = self.get();
         json!({ "downloads": self.downloads(), "soulseek": s.slskd.enabled(), "torrents": s.torrents(), "podcasts": s.audiobookshelf.enabled(),
-            "catalog": self.catalog, "recognize": self.recognize })
+            "catalog": self.catalog, "recognize": self.recognize, "paused": self.standby })
+    }
+    /// En secours, ce qui change des fichiers ou un service attend le serveur principal.
+    pub fn waits(&self, path: &str) -> bool {
+        self.standby && ["/api/upload", "/api/slskd/", "/api/torrents/", "/api/podcast/", "/api/admin/sources", "/api/admin/scan"].iter().any(|p| path.starts_with(p))
     }
     /// Un module éteint répond « introuvable », comme s'il n'existait pas.
     pub fn allows(&self, path: &str) -> bool {
@@ -276,6 +280,14 @@ mod tests {
     fn change(v: Value) -> Change { serde_json::from_value(v).unwrap() }
     fn saved() -> Source { Source { enabled: true, url: "http://prowlarr:9696".into(), api_key: "secret".into(), ..Default::default() } }
 
+    #[test]
+    fn a_standby_server_keeps_requests_but_changes_no_file() {
+        let mut s = Store::for_tests();
+        assert!(!s.waits("/api/upload") && !s.downloads());
+        s.standby = true;
+        assert!(s.waits("/api/upload") && s.waits("/api/admin/sources/test") && s.downloads());
+        for p in ["/api/playlists/create", "/api/favorites", "/api/play-event", "/api/catalog/queue-tracks"] { assert!(!s.waits(p), "{p}"); }
+    }
     #[test]
     fn a_saved_secret_never_follows_a_new_address() {
         assert!(merged("prowlarr", &saved(), &change(json!({ "url": "http://pirate.example" }))).is_err());

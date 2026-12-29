@@ -3788,7 +3788,7 @@ async fn search_worker(state: AppState) {
     }
 }
 
-fn sync_dir_recursive(src_dir: &StdPath, music_dir: &StdPath, folder_label: &str, depth: u8, dup_re: &Regex) -> Vec<PathBuf> {
+fn sync_dir_recursive(src_dir: &StdPath, music_dir: &StdPath, folder_label: &str, depth: u8, dup_re: &Regex, ignore: &[String]) -> Vec<PathBuf> {
     let mut copied = Vec::new();
     if depth > 3 {
         return copied;
@@ -3798,7 +3798,9 @@ fn sync_dir_recursive(src_dir: &StdPath, music_dir: &StdPath, folder_label: &str
         let fp = entry.path();
         if fp.is_dir() {
             let sub_name = fp.file_name().and_then(|n| n.to_str()).unwrap_or(folder_label);
-            copied.extend(sync_dir_recursive(&fp, music_dir, sub_name, depth + 1, dup_re));
+            let low = sub_name.to_lowercase();
+            if ignore.iter().any(|w| low.contains(w.as_str())) { continue; }
+            copied.extend(sync_dir_recursive(&fp, music_dir, sub_name, depth + 1, dup_re, ignore));
         } else if fp.is_file() {
             let fname = fp.file_name().and_then(|n| n.to_str()).unwrap_or("");
             let low = fname.to_lowercase();
@@ -3842,9 +3844,9 @@ fn sync_dir_recursive(src_dir: &StdPath, music_dir: &StdPath, folder_label: &str
     copied
 }
 
-fn sync_completed_slskd_files(complete_dir: &StdPath, music_dir: &StdPath) -> Vec<PathBuf> {
+fn sync_completed_slskd_files(complete_dir: &StdPath, music_dir: &StdPath, ignore: &[String]) -> Vec<PathBuf> {
     let dup_re = Regex::new(r"(?i)_\d{15,20}\.(flac|mp3|m4a)$").unwrap();
-    sync_dir_recursive(complete_dir, music_dir, "Imports", 0, &dup_re)
+    sync_dir_recursive(complete_dir, music_dir, "Imports", 0, &dup_re, ignore)
 }
 
 /// Tags officiels sur les fichiers tout juste arrivés. Quand le fichier vient d'une
@@ -3862,8 +3864,8 @@ async fn tag_new_files(state: &AppState, files: &[PathBuf]) {
 
 async fn collect_slskd_files(state: &AppState) -> Vec<PathBuf> {
     if !state.sources.get().slskd.enabled() { return Vec::new(); }
-    let (from, to) = (state.cfg.slskd_dir.clone(), state.music_dir.clone());
-    tokio::task::spawn_blocking(move || sync_completed_slskd_files(&from, &to)).await.unwrap_or_default()
+    let (from, to, ignore) = (state.cfg.slskd_dir.clone(), state.music_dir.clone(), state.cfg.import_ignore.clone());
+    tokio::task::spawn_blocking(move || sync_completed_slskd_files(&from, &to, &ignore)).await.unwrap_or_default()
 }
 
 /// Envoie un résultat à qBittorrent. Rend l'étiquette de suivi et l'empreinte du lien.
@@ -4416,9 +4418,12 @@ async fn main() {
 
     recover_personal_requests(&state).await.expect("récupération des demandes impossible");
     tokio::spawn(nav_identity::keep_service_account(state.nav_identity.clone().unwrap(), cfg.nav_service_user.clone()));
-    tokio::spawn(search_worker(state.clone()));
-    tokio::spawn(auto_retry_worker(state.clone()));
-    tokio::spawn(import_watcher(state.clone()));
+    // En secours, les demandes attendent dans la file : le serveur principal les traitera.
+    if !cfg.standby {
+        tokio::spawn(search_worker(state.clone()));
+        tokio::spawn(auto_retry_worker(state.clone()));
+        tokio::spawn(import_watcher(state.clone()));
+    }
 
     let app = Router::new()
         .route("/", get(index_html))
@@ -4925,5 +4930,23 @@ mod upload_integration_tests {
         assert_eq!(r.err().unwrap().0, StatusCode::BAD_REQUEST);
         assert_eq!(count_files(&m), 0, "aucun .part résiduel");
         let _ = fs::remove_dir_all(m);
+    }
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+    #[test]
+    fn ignored_folders_never_reach_the_library() {
+        let root = std::env::temp_dir().join(format!("app-import-{:x}", rand::random::<u64>()));
+        let (from, to) = (root.join("recu"), root.join("musique"));
+        for d in ["Album", "Album KARAOKE 2020"] {
+            fs::create_dir_all(from.join(d)).unwrap();
+            fs::write(from.join(d).join("titre.mp3"), b"x").unwrap();
+        }
+        assert_eq!(sync_completed_slskd_files(&from, &to, &["karaoke".into()]), [to.join("Album/titre.mp3")]);
+        assert!(!to.join("Album KARAOKE 2020").exists());
+        assert_eq!(sync_completed_slskd_files(&from, &to, &[]).len(), 1);
+        fs::remove_dir_all(root).unwrap();
     }
 }

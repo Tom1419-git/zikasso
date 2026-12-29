@@ -183,6 +183,7 @@ Tout se règle dans `.env`, puis `docker compose up -d` pour appliquer. Les plus
 | `APP_BIND` | `127.0.0.1` pour ne répondre qu'à cette machine | `0.0.0.0` |
 | `APP_PUBLIC_URL` | Adresse complète, obligatoire pour le SSO | vide |
 | `APP_EXTERNAL_METADATA` | Fiches et pochettes cherchées sur Internet | `true` |
+| `APP_STANDBY` | Serveur de secours : écoute, playlists et demandes gardées, sans téléchargement ni changement de fichier. La copie des données entre les deux serveurs est à ta charge | `false` |
 
 Pour aller plus loin :
 

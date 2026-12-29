@@ -183,6 +183,7 @@ Everything is set in `.env`; run `docker compose up -d` to apply. The most usefu
 | `APP_BIND` | `127.0.0.1` to answer only on this machine | `0.0.0.0` |
 | `APP_PUBLIC_URL` | Full address, required for SSO | empty |
 | `APP_EXTERNAL_METADATA` | Look up details and covers on the Internet | `true` |
+| `APP_STANDBY` | Backup server: playback, playlists and saved requests, but no downloads and no file changes. Copying the data between the two servers is up to you | `false` |
 
 Going further:
 

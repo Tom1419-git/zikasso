@@ -34,6 +34,10 @@ pub struct Config {
     pub music_dir: PathBuf,
     pub podcasts_dir: PathBuf,
     pub slskd_dir: PathBuf,
+    /// Dossiers reçus à ne jamais ranger : mots en minuscules cherchés dans leur nom.
+    pub import_ignore: Vec<String>,
+    /// Serveur de secours : écoute, playlists et demandes, mais ni téléchargement ni changement de fichier.
+    pub standby: bool,
     pub tagger: PathBuf,
     pub nav_socket: PathBuf,
     pub nav_service_user: String,
@@ -46,6 +50,8 @@ pub struct Config {
     pub prowlarr: Service,
     pub qbittorrent: Service,
     pub torrents_dir: PathBuf,
+    /// Le même dossier, tel que qBittorrent le voit.
+    pub qbittorrent_dir: String,
     pub recognize_command: Option<PathBuf>,
     pub source_command: Option<PathBuf>,
 }
@@ -122,6 +128,7 @@ impl Config {
         let local_login = flag(get, "APP_LOCAL_LOGIN", true)?;
         if !local_login && oidc.is_none() { return Err("APP_LOCAL_LOGIN=false demande une connexion SSO configurée".into()); }
         let command = read(get, "APP_SOURCE_COMMAND")?;
+        let torrents_dir = read_or(get, "APP_TORRENTS_DIR", "/downloads/torrents")?;
         Ok(Config {
             listen: read_or(get, "APP_LISTEN", "127.0.0.1:4534")?.parse().map_err(|_| "APP_LISTEN doit ressembler à 0.0.0.0:4534")?,
             public_url,
@@ -129,6 +136,8 @@ impl Config {
             music_dir: read_or(get, "APP_MUSIC_DIR", "/music")?.into(),
             podcasts_dir: read_or(get, "APP_PODCASTS_DIR", "/podcasts")?.into(),
             slskd_dir: read_or(get, "APP_SLSKD_DIR", "/downloads/soulseek")?.into(),
+            standby: flag(get, "APP_STANDBY", false)?,
+            import_ignore: read(get, "APP_IMPORT_IGNORE")?.split(',').map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect(),
             tagger: read_or(get, "APP_TAGGER", "/usr/local/share/serveur/tagger.py")?.into(),
             nav_socket: read_or(get, "APP_NAVIDROME_SOCKET", "/run/navidrome/navidrome.sock")?.into(),
             nav_service_user: read_or(get, "APP_NAVIDROME_ADMIN", "app-service")?,
@@ -140,7 +149,8 @@ impl Config {
             podcasts: service(get, "APP_AUDIOBOOKSHELF")?,
             prowlarr: service(get, "APP_PROWLARR")?,
             qbittorrent: service(get, "APP_QBITTORRENT")?,
-            torrents_dir: read_or(get, "APP_TORRENTS_DIR", "/downloads/torrents")?.into(),
+            qbittorrent_dir: read_or(get, "APP_QBITTORRENT_DIR", &torrents_dir)?,
+            torrents_dir: torrents_dir.into(),
             recognize_command: Some(read(get, "APP_RECOGNIZE_COMMAND")?).filter(|c| !c.is_empty()).map(Into::into),
             source_command: if command.is_empty() { None } else { Some(command.into()) },
         })
@@ -172,6 +182,17 @@ mod tests {
         assert!(with(&[("APP_LOCAL_LOGIN", "false")]).is_err());
         assert!(with(&[("APP_PUBLIC_URL", "https://example.org/musique")]).is_err());
         assert!(with(&[("APP_EXTERNAL_METADATA", "peut-etre")]).is_err());
+    }
+    #[test]
+    fn ignored_folders_are_split_and_lowercased() {
+        assert!(with(&[]).unwrap().import_ignore.is_empty());
+        assert_eq!(with(&[("APP_IMPORT_IGNORE", " Karaoke, ,Sans Voix,")]).unwrap().import_ignore, ["karaoke", "sans voix"]);
+    }
+    #[test]
+    fn qbittorrent_may_see_the_folder_under_another_path() {
+        assert_eq!(with(&[("APP_TORRENTS_DIR", "/a")]).unwrap().qbittorrent_dir, "/a");
+        let c = with(&[("APP_TORRENTS_DIR", "/a"), ("APP_QBITTORRENT_DIR", "/b")]).unwrap();
+        assert_eq!((c.torrents_dir.to_str().unwrap(), c.qbittorrent_dir.as_str()), ("/a", "/b"));
     }
     #[test]
     fn secrets_can_come_from_a_file() {

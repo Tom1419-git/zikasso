@@ -49,7 +49,9 @@ Do not start the `sources` profile. Two things are needed:
 1. **An address Zikasso can reach.** `localhost` means its own container. Use the machine's address, such as `http://MACHINE-ADDRESS:5030`, or a shared Docker network.
 2. **The same download folder.** Zikasso must see the files. Set their parent folder as `DOWNLOADS_DIR`. Zikasso looks for `soulseek` and `torrents` inside. For other names, set `APP_SLSKD_DIR` and `APP_TORRENTS_DIR` to the path as seen from Zikasso, for example `/downloads/complete`.
 
-For qBittorrent, the Sources page also asks for the torrent folder **as qBittorrent sees it**.
+Audio files already in the Soulseek folder are added to the library too, from the first start. To leave some out, give words to look for in folder names: `APP_IMPORT_IGNORE=karaoke,instrumental`.
+
+For qBittorrent, the Sources page also asks for the torrent folder **as qBittorrent sees it**. In `.env`, it is `APP_QBITTORRENT_DIR`.
 
 ## What happens next
 
