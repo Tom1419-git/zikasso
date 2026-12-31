@@ -7,6 +7,8 @@
 
 **[Lire en français](README.md)**
 
+[Project page](https://mayoraz-net.ch/en/other-projects/zikasso/)
+
 [![Tests](https://github.com/Tom1419-git/zikasso/actions/workflows/essais.yml/badge.svg)](https://github.com/Tom1419-git/zikasso/actions/workflows/essais.yml)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-ff5d8f)](LICENSE)
 [![Docker Compose](https://img.shields.io/badge/Docker-Compose-3dd6c4)](compose.yml)
