@@ -2,6 +2,7 @@ mod nav_identity;
 mod i18n;
 mod mix;
 mod discover;
+mod update;
 mod radio;
 mod recap;
 mod safe_fetch;
@@ -67,6 +68,7 @@ struct AppState {
     shares: Arc<share::Store>,
     langs: Arc<i18n::Store>,
     discover: Arc<discover::Store>,
+    update: Arc<update::Store>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -4394,6 +4396,7 @@ async fn main() {
         uploads: Arc::new(upload::UploadGuard::new(upload::Limits::from_env(), Some(data_dir.join("upload-quota.json")))),
         langs: Arc::new(i18n::Store::open(data_dir.join("langues.json"))),
         discover: Arc::new(discover::Store::open(data_dir.join("discover-dismissed.json"), cfg.deezer_url.clone())),
+        update: Arc::new(update::Store::open(data_dir.join("update-check.json"), update::LATEST.into())),
         shares: Arc::new(share::Store::open(data_dir.join("partages.json")).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(2) })),
     };
 
@@ -4427,6 +4430,7 @@ async fn main() {
         .route("/api/albums", get(api_albums))
         .route("/api/mix", get(api_personal_mix))
         .route("/api/discover", get(discover::show))
+        .route("/api/update", get(update::show).post(update::change))
         .route("/api/discover/dismiss", post(discover::dismiss).delete(discover::restore))
         .route("/api/discover/:id/cover", get(discover::cover))
         .route("/api/discover/:id/preview", get(discover::preview))
@@ -4530,6 +4534,7 @@ mod device_isolation_tests {
             langs: Arc::new(i18n::Store::open(std::env::temp_dir().join("langues-absentes.json"))),
             shares: Arc::new(share::Store::open(std::env::temp_dir().join("partages-absent.json")).unwrap()),
             discover: Arc::new(discover::Store::open(std::env::temp_dir().join("ecartes-absents.json"), discover::DEEZER.into())),
+            update: Arc::new(update::Store::open(std::env::temp_dir().join("maj-absente.json"), String::new())),
         }
     }
     fn identity(user: &str) -> HeaderMap {

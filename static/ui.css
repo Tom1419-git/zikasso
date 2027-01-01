@@ -455,3 +455,5 @@ button, input, select, textarea { font-family:inherit; }
 .disc-act .icon-mini { width:40px; height:40px; }
 .disc-sub { font-size:.98rem; margin:16px 0 4px; }
 .disc-note { color:var(--muted); font-size:.9rem; margin:6px 0; }
+.update-note { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 14px; margin:0 0 12px; border-radius:10px; background:var(--bg-card); }
+.update-note span { flex:1; min-width:180px; font-weight:600; }

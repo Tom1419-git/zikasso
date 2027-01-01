@@ -895,6 +895,7 @@
       favs: new Set(),
       homeAlbums: [],
       discover: null,
+      update: null,
       homeSongs: [],
       allLibrarySongs: [],
       tracksFilter: '',
@@ -1073,6 +1074,7 @@
         state.homeSongs = res.songs || [];
         setLibKind(lib.kind);
         loadDiscover();
+        loadUpdate();
       } catch {}
     }
 

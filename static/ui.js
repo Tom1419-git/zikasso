@@ -150,7 +150,7 @@ function renderHome(banner) {
   const hero = full
     ? `<button class="hero" onclick="playPersonalMix()">${FACETS}<span><b>Mix pour toi</b><small>Tes écoutes et tes derniers ajouts, mélangés à chaque lancement.</small><em>${ic('play', 'f')} Écouter</em></span>${fan.length === 3 ? `<span class="fan">${fan.map(x => `<img src="${esc(x)}" alt="" />`).join('')}</span>` : ''}</button>`
     : `<button class="hero" onclick="state.importMode='upload';nav('import')">${FACETS}<span><b>Pose ton premier disque</b><small>Envoie des fichiers depuis cet appareil${state.isAdmin ? ', ou copie-les dans le dossier de musique du serveur' : ''}.</small><em>${ic('plus')} Ajouter de la musique</em></span></button>`;
-  return `<h1>${hello}${state.user ? ', ' + esc(state.user) : ''}</h1>${banner}${hero}${recapSeason() && full ? recapButton(recapSeason()) : ''}
+  return `<h1>${hello}${state.user ? ', ' + esc(state.user) : ''}</h1><div id="updateNote">${updateHtml()}</div>${banner}${hero}${recapSeason() && full ? recapButton(recapSeason()) : ''}
     ${tiles.length ? `<div class="tiles">${tiles.join('')}</div>` : ''}
     <h2><span>Tes playlists</span><button class="btn btn-ghost btn-sm" onclick="openPlaylistModal(null)">${ic('plus')} Créer</button></h2>
     ${state.playlists.length ? `<div class="shelf">${state.playlists.map(plCard).join('')}</div>` : empty('queue', 'Aucune playlist pour l\'instant', 'Rassemble des titres, ou reprends une playlist Spotify ou Apple Music.', `<button class="btn btn-ghost btn-sm" onclick="nav('import')">Importer une playlist</button>`, true)}
@@ -158,6 +158,35 @@ function renderHome(banner) {
     <div id="discover">${discoverHtml()}</div>
     ${songs.length ? `<h2><span>Derniers titres ajoutés</span><button class="btn btn-ghost btn-sm" onclick="nav('tracks')">Tout voir</button></h2><div class="trk-list">${songs.map((s, i) => trkRow('home', i)).join('')}</div>` : ''}`;
 }
+/* ---------- Nouvelle version (administrateurs) ---------- */
+let updateAt = 0;
+async function loadUpdate() {
+  if (!state.isAdmin || Date.now() - updateAt < 60 * 60e3) return;
+  updateAt = Date.now();
+  try { state.update = await api('/api/update'); } catch { return; }
+  showUpdate();
+}
+function showUpdate() {
+  const note = document.getElementById('updateNote'), row = document.getElementById('updateRow');
+  if (note) note.innerHTML = updateHtml();
+  if (row) row.innerHTML = updateRow();
+}
+function updateHtml() {
+  const u = state.update;
+  if (!state.isAdmin || !u?.version) return '';
+  return `<div class="update-note"><span>La version ${esc(u.version)} est disponible</span><a class="btn btn-ghost btn-sm" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">Voir</a><button class="btn btn-ghost btn-sm" onclick="changeUpdate({ hide: ${jsArg(u.version)} })">Masquer</button></div>`;
+}
+function updateRow() {
+  const u = state.update;
+  if (!u) return '';
+  const what = u.allowed ? 'Une fois par jour, le serveur demande à GitHub la dernière version. GitHub voit l\'adresse de ton serveur, pas son numéro de version. Rien ne s\'installe.' : 'Indisponible sur un serveur de secours ou sans recherches Internet.';
+  return `<div class="set-row"><div>Signaler les nouvelles versions<small>${what}</small></div>${u.allowed ? `<input type="checkbox" class="sw" aria-label="Signaler les nouvelles versions" ${u.on ? 'checked' : ''} onchange="changeUpdate({ on: this.checked })" />` : ''}</div>${updateHtml()}`;
+}
+async function changeUpdate(change) {
+  try { state.update = await postJson('/api/update', change); } catch { showToast('Impossible pour le moment.'); }
+  showUpdate();
+}
+
 /* ---------- À découvrir ---------- */
 const WHY = { listened: a => `Parce que tu écoutes ${a}`, favorite: a => `Parce que ${a} est dans tes favoris`, playlist: a => `Parce que ${a} est dans tes playlists` };
 let discoverAt = 0;
@@ -636,6 +665,7 @@ function renderSettings() {
     <div style="height:14px"></div>${row('Couleurs de la pochette', 'Teinte les pages et le lecteur selon l\'album.', `<input type="checkbox" class="sw" aria-label="Couleurs de la pochette" ${look.tint ? 'checked' : ''} onchange="setLook('tint',this.checked)" />`)}
     <h2>Application</h2>${row('Installer @@NOM@@', how, installPrompt ? `<button class="btn btn-primary btn-sm" onclick="installApp()">Installer</button>` : '')}
     ${go('Musique hors ligne', 'Écoute sans réseau sur cet appareil.', "nav('offline')")}
+    ${state.isAdmin ? `<div id="updateRow">${updateRow()}</div>` : ''}
     <h2>Écoute</h2>${go('Égaliseur', 'Profils sonores et volume homogène.', 'openEqModal()')}${go('Fondu enchaîné', 'Transition entre les titres.', 'openFadeModal()')}${go('Minuteur', 'Arrêt automatique de la lecture.', 'openSleepModal()')}${go('Appareils', 'Continuer sur un autre appareil.', 'openDevicesModal()')}
     <h2>Compte</h2>${row('Session', esc(state.user), '<button class="btn btn-ghost btn-sm" onclick="logout()">Se déconnecter</button>')}${state.account === 'local' ? `${row('Mot de passe', '8 caractères au minimum.', '<button class="btn btn-ghost btn-sm" onclick="askPassword()">Changer</button>')}` : ''}${row('Langue', 'Pour ton compte, sur tous tes appareils.', `<select class="input lang" aria-label="Langue" onchange="setLanguage(this.value)">${[['auto', 'Automatique'], ['fr', 'Français'], ['en', 'English']].map(([v, t]) => `<option value="${v}" ${v === (state.language || 'auto') ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}${go('Profil et statistiques', esc(state.user), "nav('profile')")}${go('Liens de partage', 'Ceux que tu as créés, avec leur date de fin.', 'openMyLinks()')}${go('Importer', 'Playlist Spotify, Apple Music, texte ou fichiers.', "nav('import')")}${state.isAdmin ? go('Sources', 'Soulseek, torrents et podcasts.', "nav('sources')") + go('Administration', 'Comptes, bibliothèque et état des services.', "nav('admin')") : ''}
     <div class="hide-sm"><h2>Raccourcis clavier</h2>${[['Lecture / pause', 'Espace'], ['Titre suivant, précédent', 'N, P'], ['Avancer, reculer de 10 s', '→, ←'], ['Volume', '↑, ↓'], ['Rechercher', '/'], ['File, paroles', 'Q, L'], ['Lecteur plein écran', 'F'], ['Fermer', 'Échap']].map(([a, b]) => row(a, '', `<span>${b.split(', ').map(k => `<kbd>${k}</kbd>`).join(' ')}</span>`)).join('')}</div></div>`;
