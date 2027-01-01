@@ -42,6 +42,8 @@ pub struct Config {
     pub nav_socket: PathBuf,
     pub nav_service_user: String,
     pub external_metadata: bool,
+    /// Artistes proches et extraits de « À découvrir ». Ne change que pour les essais.
+    pub deezer_url: String,
     pub local_login: bool,
     pub session_days: u64,
     pub oidc: Option<Oidc>,
@@ -142,6 +144,7 @@ impl Config {
             nav_socket: read_or(get, "APP_NAVIDROME_SOCKET", "/run/navidrome/navidrome.sock")?.into(),
             nav_service_user: read_or(get, "APP_NAVIDROME_ADMIN", "app-service")?,
             external_metadata: flag(get, "APP_EXTERNAL_METADATA", true)?,
+            deezer_url: read_or(get, "APP_DEEZER_URL", crate::discover::DEEZER)?,
             local_login,
             session_days: read_or(get, "APP_SESSION_DAYS", "30")?.parse::<u64>().ok().filter(|d| (1..=365).contains(d)).ok_or("APP_SESSION_DAYS doit être entre 1 et 365")?,
             oidc,

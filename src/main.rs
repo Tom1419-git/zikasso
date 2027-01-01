@@ -1,6 +1,7 @@
 mod nav_identity;
 mod i18n;
 mod mix;
+mod discover;
 mod radio;
 mod recap;
 mod safe_fetch;
@@ -65,6 +66,7 @@ struct AppState {
     uploads: Arc<upload::UploadGuard>,
     shares: Arc<share::Store>,
     langs: Arc<i18n::Store>,
+    discover: Arc<discover::Store>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -911,6 +913,7 @@ async fn forget_user(state: &AppState, user: &str) -> Result<(), StatusCode> {
     }
     state.shares.forget(user).await?;
     state.langs.forget(user).await?;
+    state.discover.forget(user).await?;
     let mut users = state.known_users.lock().await;
     let mut next = users.clone();
     if next.remove(user) { write_private_json(&state.data_dir.join("known_users.json"), &next)?; *users = next; }
@@ -972,7 +975,6 @@ async fn api_home(State(state): State<AppState>, headers: HeaderMap) -> Result<J
 
     let mut songs = dedup_songs(all_library_songs(&state).await.unwrap_or_default());
     songs.sort_by(|a, b| b["created"].as_str().unwrap_or("").cmp(a["created"].as_str().unwrap_or("")));
-    let suggested = suggested_albums(&state, &songs).await;
     songs.truncate(30);
     let tmeta = load_track_meta(&state.data_dir);
     for s in &mut songs {
@@ -990,30 +992,8 @@ async fn api_home(State(state): State<AppState>, headers: HeaderMap) -> Result<J
         "favorites": favorites::ids(&fav),
         "playlists": pls,
         "albums": albums,
-        "suggested": suggested,
         "songs": songs
     })))
-}
-
-/// « À découvrir » : d'autres albums d'un artiste tiré au hasard dans la bibliothèque.
-async fn suggested_albums(state: &AppState, songs: &[serde_json::Value]) -> Vec<serde_json::Value> {
-    if !state.cfg.external_metadata || songs.is_empty() { return Vec::new(); }
-    let pick = rand::thread_rng().gen_range(0..songs.len());
-    let artist = primary_display(songs[pick]["artist"].as_str().unwrap_or(""));
-    if norm(&artist).is_empty() || norm(&artist).contains("unknown") { return Vec::new(); }
-    let owned: HashSet<String> = songs.iter().map(|s| album_key(s["album"].as_str().unwrap_or(""))).collect();
-    let url = format!("https://itunes.apple.com/search?term={}&entity=album&limit=20", urlencoding::encode(&artist));
-    let Ok(Ok(r)) = tokio::time::timeout(Duration::from_secs(4), state.http.get(url).send()).await else { return Vec::new() };
-    let Ok(v) = r.json::<serde_json::Value>().await else { return Vec::new() };
-    v["results"].as_array().cloned().unwrap_or_default().iter()
-        .filter(|a| same_artist(a["artistName"].as_str().unwrap_or(""), &artist)
-            && !owned.contains(&album_key(a["collectionName"].as_str().unwrap_or(""))))
-        .take(8)
-        .map(|a| serde_json::json!({
-            "id": a["collectionId"], "title": a["collectionName"], "artist": a["artistName"],
-            "cover": hd_artwork(a["artworkUrl100"].as_str().unwrap_or("")),
-            "year": a["releaseDate"].as_str().unwrap_or("").get(0..4).unwrap_or("")
-        })).collect()
 }
 
 async fn api_personal_mix(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<serde_json::Value>, StatusCode> {
@@ -4413,6 +4393,7 @@ async fn main() {
         stats_lock: Arc::new(Mutex::new(())),
         uploads: Arc::new(upload::UploadGuard::new(upload::Limits::from_env(), Some(data_dir.join("upload-quota.json")))),
         langs: Arc::new(i18n::Store::open(data_dir.join("langues.json"))),
+        discover: Arc::new(discover::Store::open(data_dir.join("discover-dismissed.json"), cfg.deezer_url.clone())),
         shares: Arc::new(share::Store::open(data_dir.join("partages.json")).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(2) })),
     };
 
@@ -4445,6 +4426,10 @@ async fn main() {
         .route("/api/home", get(api_home))
         .route("/api/albums", get(api_albums))
         .route("/api/mix", get(api_personal_mix))
+        .route("/api/discover", get(discover::show))
+        .route("/api/discover/dismiss", post(discover::dismiss).delete(discover::restore))
+        .route("/api/discover/:id/cover", get(discover::cover))
+        .route("/api/discover/:id/preview", get(discover::preview))
         .route("/api/library/songs", get(api_library_songs))
         .route("/api/library/resolve", get(api_library_resolve))
         .route("/api/devices/heartbeat", post(api_devices_heartbeat))
@@ -4544,6 +4529,7 @@ mod device_isolation_tests {
             uploads: Arc::new(upload::UploadGuard::new(upload::Limits::from_env(), None)),
             langs: Arc::new(i18n::Store::open(std::env::temp_dir().join("langues-absentes.json"))),
             shares: Arc::new(share::Store::open(std::env::temp_dir().join("partages-absent.json")).unwrap()),
+            discover: Arc::new(discover::Store::open(std::env::temp_dir().join("ecartes-absents.json"), discover::DEEZER.into())),
         }
     }
     fn identity(user: &str) -> HeaderMap {

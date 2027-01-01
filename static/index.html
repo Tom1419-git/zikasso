@@ -894,7 +894,7 @@
       playlists: [],
       favs: new Set(),
       homeAlbums: [],
-      suggestedAlbums: [],
+      discover: null,
       homeSongs: [],
       allLibrarySongs: [],
       tracksFilter: '',
@@ -1070,9 +1070,9 @@
         state.favs = new Set(res.favorites || []);
         markFavs();
         state.homeAlbums = res.albums || [];
-        state.suggestedAlbums = res.suggested || [];
         state.homeSongs = res.songs || [];
         setLibKind(lib.kind);
+        loadDiscover();
       } catch {}
     }
 

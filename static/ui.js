@@ -155,9 +155,82 @@ function renderHome(banner) {
     <h2><span>Tes playlists</span><button class="btn btn-ghost btn-sm" onclick="openPlaylistModal(null)">${ic('plus')} Créer</button></h2>
     ${state.playlists.length ? `<div class="shelf">${state.playlists.map(plCard).join('')}</div>` : empty('queue', 'Aucune playlist pour l\'instant', 'Rassemble des titres, ou reprends une playlist Spotify ou Apple Music.', `<button class="btn btn-ghost btn-sm" onclick="nav('import')">Importer une playlist</button>`, true)}
     ${state.homeAlbums.length ? `<h2><span>Tes albums</span><button class="btn btn-ghost btn-sm" onclick="nav('albums')">Tout voir</button></h2><div class="shelf">${state.homeAlbums.slice(0, 20).map(albumCard).join('')}</div>` : ''}
-    ${state.suggestedAlbums.length ? `<h2>À découvrir</h2><div class="shelf">${state.suggestedAlbums.map(a => `<div class="card" role="button" tabindex="0" onclick="openAlbum(${jsArg(a.id)})"><img class="card-img" src="${esc(a.cover)}" loading="lazy" alt="" /><div class="card-title">${esc(a.title)}</div><div class="card-sub">${esc(a.artist)}</div></div>`).join('')}</div>` : ''}
+    <div id="discover">${discoverHtml()}</div>
     ${songs.length ? `<h2><span>Derniers titres ajoutés</span><button class="btn btn-ghost btn-sm" onclick="nav('tracks')">Tout voir</button></h2><div class="trk-list">${songs.map((s, i) => trkRow('home', i)).join('')}</div>` : ''}`;
 }
+/* ---------- À découvrir ---------- */
+const WHY = { listened: a => `Parce que tu écoutes ${a}`, favorite: a => `Parce que ${a} est dans tes favoris`, playlist: a => `Parce que ${a} est dans tes playlists` };
+let discoverAt = 0;
+/* Demandé après l'accueil : une source lente ou en panne ne le retarde jamais. */
+async function loadDiscover(force) {
+  if (!force && Date.now() - discoverAt < 5 * 60e3) return;
+  discoverAt = Date.now();
+  try { state.discover = await api('/api/discover'); } catch { discoverAt = 0; return; }
+  showDiscover();
+}
+function showDiscover() {
+  const box = document.getElementById('discover');
+  if (box) box.innerHTML = discoverHtml();
+}
+function discoverHtml() {
+  const d = state.discover;
+  if (!d || !d.enabled || d.empty) return '';
+  const rows = d.tracks.map((t, i) => {
+    const art = t.cover ? `<img src="/api/discover/${t.id}/cover" loading="lazy" alt="" />` : `<img src="/logo.png" alt="" />`;
+    const play = t.preview ? `<button class="disc-art" data-preview="${t.id}" onclick="togglePreview(${t.id})" aria-label="Écouter un extrait de ${esc(t.title)}">${art}<span>${ic(preview.id === t.id ? 'pause' : 'play', 'f')}</span></button>` : `<span class="disc-art">${art}</span>`;
+    return `<div class="disc">${play}
+      <div class="disc-txt"><b>${esc(t.title)}</b><small>${esc(t.artist)}</small><em>${esc((WHY[t.why] || WHY.listened)(t.because))}</em></div>
+      <div class="disc-act">${state.features.downloads ? `<button class="icon-mini" onclick="askDiscover(${i},this)" title="Télécharger" aria-label="Télécharger ${esc(t.title)}">${ic('down')}</button>` : ''}
+        <button class="icon-mini" onclick="dismissDiscover(${i})" title="Pas intéressé" aria-label="Pas intéressé par ${esc(t.artist)}">${ic('x')}</button></div></div>`;
+  }).join('');
+  const albums = d.albums.map(a => `<div class="card" role="button" tabindex="0" onclick="openAlbum(${jsArg(a.id)})"><img class="card-img" src="${esc(a.cover)}" loading="lazy" alt="" /><div class="card-title">${esc(a.title)}</div><div class="card-sub">${esc(a.artist)}</div></div>`).join('');
+  const hint = !d.personal ? `<p class="disc-note">Écoute quelques titres ou mets des favoris : des artistes nouveaux te seront proposés ici.</p>` : '';
+  const back = d.hidden ? `<p class="disc-note"><button class="btn btn-ghost btn-sm" onclick="restoreDiscover()">Revoir les artistes écartés (${d.hidden})</button></p>` : '';
+  if (!rows && !albums && !hint && !back) return '';
+  return `<h2>À découvrir</h2>${hint}${rows ? `<div class="disc-list">${rows}</div>` : ''}
+    ${albums ? `<h3 class="disc-sub">${esc(`D'autres albums de ${d.albumsOf}`)}</h3><div class="shelf">${albums}</div>` : ''}${back}`;
+}
+/* Extraits de 30 secondes : un lecteur à part, qui ne touche pas à la file d'écoute. */
+const preview = { id: 0, audio: null };
+function stopPreview() {
+  preview.id = 0;
+  preview.audio?.pause();
+  showDiscover();
+}
+function togglePreview(id) {
+  if (preview.id === id) return stopPreview();
+  if (!preview.audio) {
+    preview.audio = new Audio();
+    preview.audio.addEventListener('ended', stopPreview);
+    for (const el of [audioA, audioB]) el.addEventListener('play', () => { if (preview.id) stopPreview(); });
+  }
+  if (!audio.paused) audio.pause();
+  preview.id = id;
+  preview.audio.src = `/api/discover/${id}/preview`;
+  preview.audio.volume = state.masterVol;
+  preview.audio.play().catch(() => { if (preview.id === id) { stopPreview(); showToast('Extrait indisponible pour le moment.'); } });
+  showDiscover();
+}
+async function askDiscover(i, btn) {
+  const t = state.discover.tracks[i];
+  btn.disabled = true;
+  try { await queueTrackObj(t.artist, t.title, null); } catch { btn.disabled = false; showToast('Erreur lors du lancement du téléchargement'); }
+}
+async function dismissDiscover(i) {
+  const t = state.discover.tracks[i], same = x => x.artist.toLowerCase() === t.artist.toLowerCase();
+  if (preview.id === t.id) stopPreview();
+  try { await api('/api/discover/dismiss', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ artist: t.artist }) }); }
+  catch { showToast('Impossible pour le moment.'); return; }
+  state.discover.tracks = state.discover.tracks.filter(x => !same(x));
+  state.discover.hidden++;
+  showDiscover();
+  showToast(`${t.artist} ne te sera plus proposé`);
+}
+async function restoreDiscover() {
+  try { await api('/api/discover/dismiss', { method: 'DELETE' }); } catch { showToast('Impossible pour le moment.'); return; }
+  await loadDiscover(true);
+}
+
 /* L'accueil s'affiche tout de suite, puis se met à jour si la bibliothèque a changé. */
 async function freshHome(serial) {
   const sign = () => JSON.stringify([state.playlists, state.homeAlbums.length, state.homeSongs.map(s => s.id)]);

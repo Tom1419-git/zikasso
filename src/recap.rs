@@ -39,6 +39,9 @@ fn local(ts: i64, offset: i64) -> (i64, usize, usize, usize) {
 fn now() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
 
 impl Year {
+    /// Artiste et nombre d'écoutes de chaque titre de l'année.
+    pub fn artists(&self) -> impl Iterator<Item = (&str, u64)> { self.tracks.values().map(|t| (t.artist.as_str(), t.plays)) }
+
     fn add(&mut self, h: &Heard, month: usize, day: usize, hour: usize) {
         // Une écoute compte à partir de 30 secondes, ou de la moitié d'un titre court.
         let played = h.seconds >= 30 || (h.duration > 0 && h.seconds * 2 >= h.duration);

@@ -34,7 +34,7 @@ It is for you if you have a machine that stays on (an old PC, a NAS, a server) a
 <td width="50%" valign="top">
 <img src="docs/images/player.webp" alt="The full-screen player with synced lyrics">
 <h3>Listen</h3>
-Favourites, personal mix, radio from any track, queue, crossfade, equaliser, scrolling lyrics, sleep timer, and playback that moves from one device to another.
+Favourites, personal mix, radio from any track, queue, crossfade, equaliser, scrolling lyrics, sleep timer, and playback that moves from one device to another. On the home page, “To discover” suggests to each account artists missing from the library, close to the ones it listens to, with the reason and a preview. Only artist names are sent to Deezer and iTunes.
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/themes-en.webp" alt="The home page in the light theme and the Nord theme">
@@ -184,7 +184,7 @@ Everything is set in `.env`; run `docker compose up -d` to apply. The most usefu
 | `APP_PORT` | Port on your machine | `4534` |
 | `APP_BIND` | `127.0.0.1` to answer only on this machine | `0.0.0.0` |
 | `APP_PUBLIC_URL` | Full address, required for SSO | empty |
-| `APP_EXTERNAL_METADATA` | Look up details and covers on the Internet | `true` |
+| `APP_EXTERNAL_METADATA` | Look up details, covers and discoveries on the Internet | `true` |
 | `APP_STANDBY` | Backup server: playback, playlists and saved requests, but no downloads and no file changes. Copying the data between the two servers is up to you | `false` |
 
 Going further:

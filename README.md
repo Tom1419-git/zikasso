@@ -34,7 +34,7 @@ C'est pour toi si tu as une machine qui reste allumée (vieux PC, NAS, serveur) 
 <td width="50%" valign="top">
 <img src="docs/images/lecture.webp" alt="Le lecteur en plein écran avec les paroles synchronisées">
 <h3>Écouter</h3>
-Favoris, mix personnel, radio à partir d'un titre, file d'attente, fondu enchaîné, égaliseur, paroles qui défilent, minuteur, et passage de la lecture d'un appareil à l'autre.
+Favoris, mix personnel, radio à partir d'un titre, file d'attente, fondu enchaîné, égaliseur, paroles qui défilent, minuteur, et passage de la lecture d'un appareil à l'autre. Sur l'accueil, « À découvrir » propose à chaque compte des artistes absents de la bibliothèque, proches de ceux qu'il écoute, avec la raison et un extrait. Seuls des noms d'artistes partent chez Deezer et iTunes.
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/themes.webp" alt="L'accueil en thème clair et en thème Nord">
@@ -184,7 +184,7 @@ Tout se règle dans `.env`, puis `docker compose up -d` pour appliquer. Les plus
 | `APP_PORT` | Port sur ta machine | `4534` |
 | `APP_BIND` | `127.0.0.1` pour ne répondre qu'à cette machine | `0.0.0.0` |
 | `APP_PUBLIC_URL` | Adresse complète, obligatoire pour le SSO | vide |
-| `APP_EXTERNAL_METADATA` | Fiches et pochettes cherchées sur Internet | `true` |
+| `APP_EXTERNAL_METADATA` | Fiches, pochettes et découvertes cherchées sur Internet | `true` |
 | `APP_STANDBY` | Serveur de secours : écoute, playlists et demandes gardées, sans téléchargement ni changement de fichier. La copie des données entre les deux serveurs est à ta charge | `false` |
 
 Pour aller plus loin :
