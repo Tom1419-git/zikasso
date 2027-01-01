@@ -38,6 +38,10 @@ pub struct Config {
     pub import_ignore: Vec<String>,
     /// Serveur de secours : écoute, playlists et demandes, mais ni téléchargement ni changement de fichier.
     pub standby: bool,
+    /// « image » (officielle), « source » (construite par la personne) ou vide (sans Docker).
+    pub install: String,
+    /// Dossier partagé avec le programme de mise à jour facultatif.
+    pub update_dir: PathBuf,
     pub tagger: PathBuf,
     pub nav_socket: PathBuf,
     pub nav_service_user: String,
@@ -139,6 +143,8 @@ impl Config {
             podcasts_dir: read_or(get, "APP_PODCASTS_DIR", "/podcasts")?.into(),
             slskd_dir: read_or(get, "APP_SLSKD_DIR", "/downloads/soulseek")?.into(),
             standby: flag(get, "APP_STANDBY", false)?,
+            install: read(get, "APP_INSTALL")?,
+            update_dir: read_or(get, "APP_UPDATE_DIR", "/maj")?.into(),
             import_ignore: read(get, "APP_IMPORT_IGNORE")?.split(',').map(|w| w.trim().to_lowercase()).filter(|w| !w.is_empty()).collect(),
             tagger: read_or(get, "APP_TAGGER", "/usr/local/share/serveur/tagger.py")?.into(),
             nav_socket: read_or(get, "APP_NAVIDROME_SOCKET", "/run/navidrome/navidrome.sock")?.into(),

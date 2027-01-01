@@ -1,0 +1,87 @@
+# Construit, essaie, signe et publie les images toutes prêtes, seulement quand une étiquette vX.Y.Z est envoyée.
+# Le nom de ce fichier est vérifié par maj/maj.sh : ne pas le renommer.
+name: Images
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+permissions: {}
+concurrency:
+  group: images
+  cancel-in-progress: false
+env:
+  IMAGE: ghcr.io/tom1419-git/zikasso
+
+jobs:
+  construire:
+    name: Construire et essayer (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, machine: ubuntu-24.04 }
+          - { arch: arm64, machine: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.machine }}
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: L'étiquette correspond au code, déjà sur la branche principale
+        run: |
+          V=${GITHUB_REF_NAME#v}
+          test "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$V"
+          git merge-base --is-ancestor HEAD origin/main
+          echo "V=$V" >> "$GITHUB_ENV"
+      - name: Construire
+        run: |
+          construire() { docker build --provenance=false --sbom=false --build-arg VERSION="$V" --build-arg REVISION="$GITHUB_SHA" "$@"; }
+          construire --build-arg INSTALL=image -t "$IMAGE:$V-${{ matrix.arch }}" -t "$IMAGE:latest" .
+          construire -t "$IMAGE-maj:$V-${{ matrix.arch }}" maj
+      - name: Essai complet de cette image, avant de l'envoyer
+        run: |
+          docker compose up -d --wait --wait-timeout 300 navidrome zikasso # « latest » est déjà là : rien n'est téléchargé pour Zikasso
+          test "$(docker inspect --format '{{.Image}}' "$(docker compose ps -q zikasso)")" = "$(docker image inspect --format '{{.Id}}' "$IMAGE:$V-${{ matrix.arch }}")"
+          export CODE=$(docker compose logs --no-color zikasso | sed -n 's/.*Setup code : //p' | tail -1)
+          python3 tests/e2e.py http://127.0.0.1:4534
+      - name: Envoyer
+        env: { JETON: "${{ github.token }}" }
+        run: |
+          echo "$JETON" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$V-${{ matrix.arch }}"
+          docker push "$IMAGE-maj:$V-${{ matrix.arch }}"
+          docker logout ghcr.io
+
+  publier:
+    name: Signer et publier
+    needs: construire
+    runs-on: ubuntu-24.04
+    # id-token : signature au nom de ce flux, sans clé à garder.
+    permissions: { contents: read, packages: write, id-token: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - env: { JETON: "${{ github.token }}" }
+        run: |
+          set -euo pipefail
+          V=${GITHUB_REF_NAME#v}
+          echo "$JETON" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull -q "$IMAGE-maj:$V-amd64"
+          cosign() { docker run --rm -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e ACTIONS_ID_TOKEN_REQUEST_URL -v "$HOME/.docker/config.json:/root/.docker/config.json:ro" --entrypoint cosign "$IMAGE-maj:$V-amd64" "$@"; }
+          empreinte() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
+          # « latest », « 1 » et « 1.3 » n'avancent que vers la version la plus récente de leur série.
+          dernier() { test "$(git tag -l "$1" | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -1)" = "v$V"; }
+          noms=()
+          if dernier "v${V%.*}.*"; then noms+=("${V%.*}"); fi
+          if dernier "v${V%%.*}.*"; then noms+=("${V%%.*}"); fi
+          if dernier 'v*'; then noms+=(latest); fi
+          # Le programme de mise à jour d'abord : quand Zikasso paraît, il est déjà prêt.
+          for i in "$IMAGE-maj" "$IMAGE"; do
+            docker buildx imagetools create -t "$i:$V" "$i:$V-amd64" "$i:$V-arm64"
+            D=$(empreinte "$i:$V")
+            cosign sign --yes "$i@$D"
+            # Le même contrôle que chez les gens, avant de toucher à « latest ».
+            cosign verify "$i@$D" --certificate-identity "https://github.com/Tom1419-git/zikasso/.github/workflows/images.yml@refs/tags/v$V" --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+            for n in "${noms[@]}"; do
+              docker buildx imagetools create -t "$i:$n" "$i@$D"
+              test "$(empreinte "$i:$n")" = "$D"
+            done
+          done
+          docker logout ghcr.io

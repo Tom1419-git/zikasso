@@ -1,0 +1,7 @@
+# Construire Zikasso depuis ce dossier au lieu de prendre l'image officielle.
+# Dans .env : COMPOSE_FILE=compose.yml:compose.construire.yml   puis : docker compose up -d
+services:
+  zikasso:
+    build: .
+    image: zikasso:local
+    pull_policy: build

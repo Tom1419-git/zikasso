@@ -15,7 +15,7 @@ jobs:
     name: Secrets et données personnelles
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
       - name: Clés et mots de passe, tout l'historique
         run: docker run --rm -v "$PWD:/depot:ro" zricethezav/gitleaks:v8.30.1 git /depot --redact --no-banner
@@ -23,6 +23,8 @@ jobs:
         run: python3 tests/donnees_perso.py
       - name: Aucun texte sans traduction
         run: python3 tests/textes.py
+      - name: Logique de la mise à jour, avec un faux Docker
+        run: python3 tests/maj_logique.py
 
   serveur:
     name: Tests du serveur
@@ -30,9 +32,9 @@ jobs:
     container: rust:1.100.1-alpine3.24
     steps:
       - run: apk add --no-cache build-base git ffmpeg python3 tar
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/cache@v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             /usr/local/cargo/registry
@@ -45,8 +47,9 @@ jobs:
   installation:
     name: Installation neuve, comme dans le README
     runs-on: ubuntu-24.04
+    env: { COMPOSE_FILE: "compose.yml:compose.construire.yml" }
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: cp .env.example .env
       - run: docker compose up -d --wait --wait-timeout 300 navidrome zikasso
@@ -75,9 +78,9 @@ jobs:
     name: Recherche et import, services simulés
     runs-on: ubuntu-24.04
     env:
-      COMPOSE_FILE: compose.yml:tests/compose.sources.yml
+      COMPOSE_FILE: compose.yml:compose.construire.yml:tests/compose.sources.yml
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: docker compose up -d --wait --wait-timeout 300 navidrome zikasso
       - run: |
@@ -90,9 +93,9 @@ jobs:
     name: SSO avec un vrai Keycloak
     runs-on: ubuntu-24.04
     env:
-      COMPOSE_FILE: compose.yml:tests/compose.keycloak.yml
+      COMPOSE_FILE: compose.yml:compose.construire.yml:tests/compose.keycloak.yml
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: docker compose up -d --wait --wait-timeout 400 keycloak navidrome zikasso
       - run: docker compose run --rm essai
@@ -102,8 +105,9 @@ jobs:
   outils:
     name: Vrais slskd, Prowlarr et qBittorrent
     runs-on: ubuntu-24.04
+    env: { COMPOSE_FILE: "compose.yml:compose.construire.yml" }
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - name: Démarrage du profil sources
         run: |
@@ -125,3 +129,53 @@ jobs:
           python3 tests/outils_reels.py http://127.0.0.1:4534
       - if: always()
         run: docker compose --profile sources ps -a; docker compose logs --no-color --tail 40 zikasso preparation
+
+  bouton:
+    name: Bouton « Mettre à jour », vrai Docker
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Registre local, jetable
+        run: |
+          docker run -d --name registre -p 127.0.0.1:5000:5000 registry:3
+          docker build -q --provenance=false --build-arg VERSION=1.3.0 --build-arg INSTALL=image -t localhost:5000/zikasso:1.3.0 -t localhost:5000/zikasso:latest .
+          docker build -q --provenance=false --build-arg VERSION=1.3.0 -t localhost:5000/zikasso-maj:1.3.0 -t localhost:5000/zikasso-maj:latest maj
+          docker push -q -a localhost:5000/zikasso && docker push -q -a localhost:5000/zikasso-maj
+      - name: Installation avec le programme facultatif
+        run: |
+          cp .env.example .env
+          printf 'COMPOSE_PROFILES=maj\nCOMPOSE_FILE=compose.yml:tests/compose.maj.yml\n' >> .env
+          docker compose up -d
+          docker compose up -d --wait --wait-timeout 120 navidrome zikasso mise-a-jour
+      - run: python3 tests/maj_reel.py
+      - if: always()
+        run: docker compose ps -a; docker compose logs --no-color --tail 200 mise-a-jour; docker compose logs --no-color --tail 40 zikasso
+
+  passage:
+    name: Passage de ${{ matrix.version }} construite à l'image officielle
+    strategy:
+      matrix: { version: [v1.0.0, v1.1.0] }
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false, path: source }
+      - name: Ancienne version, construite sur place, avec un compte
+        run: |
+          git clone -q --branch ${{ matrix.version }} source zikasso
+          cd zikasso && cp .env.example .env
+          docker compose up -d --wait --wait-timeout 300 navidrome zikasso
+          CODE=$(docker compose logs --no-color zikasso | sed -n 's/.*Setup code : //p' | tail -1)
+          curl -fsS -H 'Content-Type: application/json' -d "{\"username\":\"alice\",\"password\":\"mot de passe de test\",\"code\":\"$CODE\"}" http://127.0.0.1:4534/api/auth/setup
+          sudo sha256sum data/app/users.json > ../avant
+      - name: Les commandes du README, l'image étant déjà là (elle n'est pas encore publiée)
+        run: |
+          docker build -q --build-arg VERSION=9.9.9 --build-arg INSTALL=image -t ghcr.io/tom1419-git/zikasso:latest source
+          cd zikasso && git fetch -q origin "$GITHUB_SHA" && git checkout -q "$GITHUB_SHA"
+          docker compose up -d
+          docker compose up -d --wait --wait-timeout 120 navidrome zikasso
+          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$(docker compose ps -q zikasso)")" = 9.9.9
+          sudo sha256sum -c ../avant
+          curl -fsS -H 'Content-Type: application/json' -d '{"username":"alice","password":"mot de passe de test"}' http://127.0.0.1:4534/api/auth/login
+      - if: always()
+        run: cd zikasso && docker compose ps -a && docker compose logs --no-color --tail 40

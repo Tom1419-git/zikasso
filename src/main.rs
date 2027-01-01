@@ -4431,6 +4431,7 @@ async fn main() {
         .route("/api/mix", get(api_personal_mix))
         .route("/api/discover", get(discover::show))
         .route("/api/update", get(update::show).post(update::change))
+        .route("/api/update/start", post(update::start))
         .route("/api/discover/dismiss", post(discover::dismiss).delete(discover::restore))
         .route("/api/discover/:id/cover", get(discover::cover))
         .route("/api/discover/:id/preview", get(discover::preview))

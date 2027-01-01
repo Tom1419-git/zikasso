@@ -70,7 +70,7 @@ Tes artistes, tes titres et tes heures d'écoute. Chacun voit le sien, et person
 
 ## Installer
 
-Il te faut [Docker](https://docs.docker.com/engine/install/) avec Docker Compose 2.24 ou plus récent, et environ 3 Go de disque libre pendant la construction. Choisis ton chemin.
+Il te faut [Docker](https://docs.docker.com/engine/install/) avec Docker Compose 2.24 ou plus récent. Choisis ton chemin.
 
 ### Avec ton IA
 
@@ -141,7 +141,7 @@ Pas encore de musique ? Ne change rien : un dossier `music` vide sera créé ici
 docker compose up -d
 ```
 
-La première fois, Docker construit l'application : compte plusieurs minutes. Ensuite :
+Docker télécharge les images, pour PC ou ARM 64 bits. Ensuite :
 
 ```bash
 docker compose ps
@@ -204,27 +204,53 @@ sudo tar czf ../zikasso-sauvegarde.tar.gz .env data
 docker compose up -d
 ```
 
-**Être prévenu d'une nouvelle version** : dans Réglages, l'administrateur peut activer « Signaler les nouvelles versions » (éteint au départ, à partir de la version 1.2.0). Le message annonce les versions publiées après la tienne. Le serveur demande alors à GitHub, au plus une fois par jour, la dernière version publiée ; GitHub voit l'adresse du serveur. Rien ne s'installe tout seul.
+**Être prévenu d'une nouvelle version** : dans Réglages, l'administrateur peut activer « Signaler les nouvelles versions » (éteint au départ). Le serveur demande alors à GitHub, au plus une fois par jour, la dernière version publiée ; GitHub voit l'adresse du serveur. Rien ne s'installe sans ton clic.
 
 **Mettre à jour**, après une sauvegarde :
 
 ```bash
-git rev-parse --short HEAD
 git pull
+docker compose pull
 docker compose up -d
 ```
 
-Note le code affiché par la première commande : il désigne ta version actuelle.
+Tes comptes, tes playlists et tes réglages restent en place. C'est pareil si tu viens d'une version 1.0, 1.1 ou 1.2, construite sur ta machine : ces trois commandes passent à l'image toute prête.
 
-**Revenir en arrière**, en remplaçant `CODE` par celui que tu as noté :
+Portainer, Unraid et les outils qui surveillent les images Docker, comme [WUD](https://getwud.app), peuvent aussi suivre `ghcr.io/tom1419-git/zikasso`. Ils ne font pas la sauvegarde à ta place.
+
+### Le bouton « Mettre à jour »
+
+Par défaut, ce bouton montre les commandes ci-dessus. Pour qu'il fasse tout lui-même, active le petit programme `zikasso-maj`. Ajoute cette ligne dans `.env` :
+
+```bash
+COMPOSE_PROFILES=maj
+```
+
+Puis lance `docker compose up -d`. Si `.env` contient déjà `COMPOSE_PROFILES`, ajoute `maj` après une virgule.
+
+À chaque clic de l'administrateur, il vérifie la signature de la dernière version officielle, arrête la musique une à deux minutes, sauvegarde `data/app` et `data/navidrome` dans `sauvegardes` (les trois dernières sont gardées), installe la version et contrôle qu'elle répond. Si quelque chose rate, même une coupure de courant, l'ancienne version et les données de Zikasso reviennent. Il ne touche jamais à ta musique. Il ne change ni Navidrome, ni `compose.yml` : si une version en a besoin, il ne fait rien et le bouton montre les commandes.
+
+> [!IMPORTANT]
+> **Ses droits.** Pour remplacer un conteneur, ce programme reçoit la prise Docker : il peut donc tout faire sur ta machine, comme un administrateur. Il n'ouvre aucun port. Zikasso, lui, n'a jamais cet accès : il dépose seulement une demande vide, sans adresse, sans commande et sans numéro de version. Si cela ne te convient pas, n'active rien et garde les commandes.
+
+Il est prévu pour une installation sous Linux avec le `compose.yml` de ce dépôt. Avec Portainer ou Unraid, garde leur propre bouton.
+
+### Revenir en arrière
+
+Dans `.env`, indique la version voulue, par exemple `ZIKASSO_VERSION=1.3.0` (les images existent à partir de la 1.3.0), puis remets la sauvegarde faite avec cette version :
 
 ```bash
 docker compose down
-git checkout CODE
 sudo mv data data-abandonne
-sudo tar xzf ../zikasso-sauvegarde.tar.gz
+sudo tar xzf ../zikasso-sauvegarde.tar.gz data
 docker compose up -d
 ```
+
+Retire cette ligne de `.env` pour recevoir à nouveau les mises à jour.
+
+### Construire toi-même
+
+Ajoute `COMPOSE_FILE=compose.yml:compose.construire.yml` dans `.env`. Mets ensuite à jour avec `git pull` puis `docker compose up -d --build`.
 
 **Désinstaller.** `docker compose down --volumes` arrête et retire les conteneurs. Tes dossiers `data` et `music` restent là tant que tu ne les effaces pas.
 

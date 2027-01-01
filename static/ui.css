@@ -457,3 +457,6 @@ button, input, select, textarea { font-family:inherit; }
 .disc-note { color:var(--muted); font-size:.9rem; margin:6px 0; }
 .update-note { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 14px; margin:0 0 12px; border-radius:10px; background:var(--bg-card); }
 .update-note span { flex:1; min-width:180px; font-weight:600; }
+.update-note small { display:block; margin-top:2px; font-weight:400; color:var(--muted); }
+.update-how { display:grid; gap:14px; }
+.update-how textarea { resize:none; font-family:ui-monospace, monospace; font-size:.85rem; line-height:1.7; }

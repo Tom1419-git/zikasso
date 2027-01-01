@@ -24,7 +24,7 @@ services:
       - -ec
       - |
         mkdir -p /data/app /data/navidrome /downloads/soulseek /downloads/incomplete /downloads/torrents
-        chown "$$ID" /data /data/app /data/navidrome /downloads /downloads/soulseek /downloads/incomplete /downloads/torrents /run/navidrome
+        chown "$$ID" /data /data/app /data/navidrome /downloads /downloads/soulseek /downloads/incomplete /downloads/torrents /run/navidrome /maj
         # Le dossier de musique n'est touché que s'il vient d'être créé, vide, par Docker.
         if [ "$$(stat -c %u /music)" = 0 ] && [ -z "$$(ls -A /music)" ]; then chown "$$ID" /music; fi
     volumes:
@@ -32,6 +32,7 @@ services:
       - ${MUSIC_DIR:-./music}:/music
       - ${DOWNLOADS_DIR:-./downloads}:/downloads
       - prise:/run/navidrome
+      - maj-demande:/maj
 
   # Navidrome n'a aucun port ouvert : seul Zikasso peut lui parler, par un fichier partagé.
   navidrome:
@@ -58,9 +59,8 @@ services:
 
   zikasso:
     <<: *commun
-    build: .
-    image: zikasso:local
-    pull_policy: build
+    # Image officielle, pour PC et ARM 64 bits. Construire soi-même : compose.construire.yml
+    image: ghcr.io/tom1419-git/zikasso:${ZIKASSO_VERSION:-latest}
     user: "${PUID:-1000}:${PGID:-1000}"
     cap_drop: [ALL]
     read_only: true
@@ -79,6 +79,30 @@ services:
       - ${MUSIC_DIR:-./music}:/music
       - ${DOWNLOADS_DIR:-./downloads}:/downloads
       - prise:/run/navidrome
+      - maj-demande:/maj/demande
+      - maj-etat:/maj/etat:ro
+
+  # Facultatif : le programme derrière le bouton « Mettre à jour ». Éteint tant que .env ne contient
+  # pas COMPOSE_PROFILES=maj. Il reçoit la prise Docker, donc les pleins pouvoirs sur cette machine.
+  # Zikasso n'y a jamais accès : il dépose une demande vide dans un dossier partagé, rien de plus.
+  mise-a-jour:
+    <<: *commun
+    profiles: [maj]
+    image: ghcr.io/tom1419-git/zikasso-maj:latest
+    init: true
+    network_mode: bridge
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+      NIVEAU: "1" # numéro de ce fichier : une version qui en demande un plus grand est refusée
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/projet:ro
+      - ${DATA_DIR:-./data}:/data
+      - ${BACKUP_DIR:-./sauvegardes}:/sauvegardes
+      - maj-demande:/demande
+      - maj-etat:/etat
 
   # ---------------------------------------------------------------------------
   # Outils de téléchargement, facultatifs : docker compose --profile sources up -d
@@ -139,3 +163,5 @@ services:
 
 volumes:
   prise:
+  maj-demande:
+  maj-etat:

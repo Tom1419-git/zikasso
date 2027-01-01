@@ -70,7 +70,7 @@ Your artists, your tracks and your listening hours. Everyone sees their own, and
 
 ## Install
 
-You need [Docker](https://docs.docker.com/engine/install/) with Docker Compose 2.24 or newer, and about 3 GB of free disk space during the build. Pick your path.
+You need [Docker](https://docs.docker.com/engine/install/) with Docker Compose 2.24 or newer. Pick your path.
 
 ### With your AI
 
@@ -141,7 +141,7 @@ No music yet? Change nothing: an empty `music` folder will be created here.
 docker compose up -d
 ```
 
-The first time, Docker builds the application, which takes several minutes. Then:
+Docker downloads the images, for PC or 64-bit ARM. Then:
 
 ```bash
 docker compose ps
@@ -204,27 +204,53 @@ sudo tar czf ../zikasso-backup.tar.gz .env data
 docker compose up -d
 ```
 
-**Hear about new versions**: in Settings, the administrator can turn on “Notify about new versions” (off by default, from version 1.2.0 on). The message announces versions released after yours. The server then asks GitHub for the latest release, at most once a day; GitHub sees the server address. Nothing installs by itself.
+**Hear about new versions**: in Settings, the administrator can turn on “Notify about new versions” (off by default). The server then asks GitHub for the latest release, at most once a day; GitHub sees the server address. Nothing is installed unless you click.
 
 **Update**, after a backup:
 
 ```bash
-git rev-parse --short HEAD
 git pull
+docker compose pull
 docker compose up -d
 ```
 
-Write down the code shown by the first command: it identifies your current version.
+Your accounts, playlists and settings stay in place. The same goes if you come from version 1.0, 1.1 or 1.2, built on your machine: these three commands switch to the ready-made image.
 
-**Roll back**, replacing `CODE` with the one you wrote down:
+Portainer, Unraid and tools that watch Docker images, such as [WUD](https://getwud.app), can also follow `ghcr.io/tom1419-git/zikasso`. They do not make the backup for you.
+
+### The “Update” button
+
+By default, this button shows the commands above. To let it do everything, turn on the small `zikasso-maj` helper. Add this line to `.env`:
+
+```bash
+COMPOSE_PROFILES=maj
+```
+
+Then run `docker compose up -d`. If `.env` already has `COMPOSE_PROFILES`, add `maj` after a comma.
+
+On each click by the administrator, it checks the signature of the latest official version, stops the music for a minute or two, backs up `data/app` and `data/navidrome` into `sauvegardes` (the last three are kept), installs the version and checks that it responds. If anything fails, even a power cut, the previous version and the Zikasso data come back. It never touches your music. It changes neither Navidrome nor `compose.yml`: if a version needs that, it does nothing and the button shows the commands.
+
+> [!IMPORTANT]
+> **Its rights.** To replace a container, this helper is given the Docker socket, so it can do anything on your machine, like an administrator. It opens no port. Zikasso itself never gets this access: it only leaves an empty request, with no address, no command and no version number. If you are not comfortable with that, leave it off and use the commands.
+
+It is meant for a Linux installation using the `compose.yml` from this repository. With Portainer or Unraid, keep using their own button.
+
+### Roll back
+
+In `.env`, set the version you want, for example `ZIKASSO_VERSION=1.3.0` (images exist from 1.3.0 on), then restore the backup made with that version:
 
 ```bash
 docker compose down
-git checkout CODE
 sudo mv data data-old
-sudo tar xzf ../zikasso-backup.tar.gz
+sudo tar xzf ../zikasso-backup.tar.gz data
 docker compose up -d
 ```
+
+Remove that line from `.env` to receive updates again.
+
+### Build it yourself
+
+Add `COMPOSE_FILE=compose.yml:compose.construire.yml` to `.env`. Then update with `git pull` followed by `docker compose up -d --build`.
 
 **Uninstall.** `docker compose down --volumes` stops and removes the containers. Your `data` and `music` folders stay until you delete them.
 

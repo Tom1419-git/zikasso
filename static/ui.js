@@ -165,6 +165,7 @@ async function loadUpdate() {
   updateAt = Date.now();
   try { state.update = await api('/api/update'); } catch { return; }
   showUpdate();
+  if (state.update.job?.state === 'encours') followUpdate();
 }
 function showUpdate() {
   const note = document.getElementById('updateNote'), row = document.getElementById('updateRow');
@@ -172,14 +173,73 @@ function showUpdate() {
   if (row) row.innerHTML = updateRow();
 }
 function updateHtml() {
+  const u = state.update, job = u?.job, go = act => `<button class="btn btn-primary btn-sm" onclick="${act}">Mettre à jour</button>`;
+  if (!state.isAdmin || !u) return '';
+  if (job?.state === 'encours') return `<div class="update-note" role="status"><span>Mise à jour en cours &nbsp;${WAIT}<small>Une sauvegarde est faite d'abord. La musique s'arrête une à deux minutes, puis la page revient toute seule.</small></span></div>`;
+  const last = job ? `<div class="update-note" role="status"><span>${updateResult(job)}</span>${!u.version && !['reussie', 'refusee'].includes(job.state) ? go('askUpdate()') : ''}</div>` : '';
+  if (!u.version) return last;
+  return `${last}<div class="update-note"><span>La version ${esc(u.version)} est disponible</span>${go('askUpdate()')}<a class="btn btn-ghost btn-sm" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">Voir</a><button class="btn btn-ghost btn-sm" onclick="changeUpdate({ hide: ${jsArg(u.version)} })">Masquer</button></div>`;
+}
+const UPDATE_REASONS = {
+  telechargement: 'La nouvelle version n\'a pas pu être téléchargée. Réessaie plus tard.',
+  signature: 'La signature officielle n\'a pas pu être vérifiée. Par prudence, rien n\'est installé.',
+  compose: 'Cette fois, le fichier compose.yml ou un réglage doit changer aussi. Utilise les commandes.',
+  figee: 'Le réglage ZIKASSO_VERSION bloque la version dans le fichier .env.',
+  construite: 'Cette installation est construite depuis les sources. Utilise les commandes.',
+  ajour: 'Tu as déjà la dernière version officielle.',
+  ancienne: 'La version proposée est plus ancienne que la tienne.',
+  arretee: 'Zikasso ne répondait pas normalement avant de commencer.',
+  place: 'Il manque de la place sur le disque pour la sauvegarde.',
+  coupure: 'Le serveur s\'est arrêté au milieu.',
+  sauvegarde: 'La sauvegarde a échoué.',
+  demarrage: 'La nouvelle version n\'a pas démarré correctement.',
+};
+function updateResult(job) {
+  const why = UPDATE_REASONS[job.reason] || '', v = esc(job.version);
+  if (job.state === 'reussie') return `Mise à jour réussie<small>La version ${v} est en service.</small>`;
+  if (job.state === 'remise') return `Ancienne version remise<small>${why} Tes données d'avant la mise à jour sont en place.</small>`;
+  if (job.state === 'bloquee') return `Mise à jour bloquée<small>${why} Regarde le journal avec docker compose logs mise-a-jour</small>`;
+  return job.reason === 'ajour' ? why : `Rien n'a été changé<small>${why}</small>`;
+}
+function askUpdate() {
   const u = state.update;
-  if (!state.isAdmin || !u?.version) return '';
-  return `<div class="update-note"><span>La version ${esc(u.version)} est disponible</span><a class="btn btn-ghost btn-sm" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">Voir</a><button class="btn btn-ghost btn-sm" onclick="changeUpdate({ hide: ${jsArg(u.version)} })">Masquer</button></div>`;
+  if (u.helper && !(u.job?.state === 'refusee' && ['compose', 'figee', 'construite'].includes(u.job.reason)))
+    return openFormModal('Mettre à jour @@NOM@@', 'Une sauvegarde est faite, puis la dernière version officielle est installée. La musique s\'arrête une à deux minutes pour tout le monde. Si quelque chose rate, l\'ancienne version est remise.', [], 'Mettre à jour', startUpdate);
+  const lines = u.install === 'source' ? ['git pull', 'docker compose up -d --build'] : u.install === 'image' ? ['git pull', 'docker compose pull', 'docker compose up -d'] : null;
+  const box = document.getElementById('formModal');
+  const close = () => { box.classList.remove('open'); box.innerHTML = ''; };
+  box.innerHTML = `<div class="modal modal-sm" role="dialog" aria-modal="true" aria-label="Mettre à jour"><div class="modal-hdr"><h3>Mettre à jour @@NOM@@</h3></div><div class="modal-body update-how">
+    ${lines ? `<p>Fais d'abord une sauvegarde. Puis, sur la machine, dans le dossier de @@NOM@@ :</p><textarea class="input" readonly rows="${lines.length}" aria-label="Commandes" onclick="this.select()">${lines.join('\n')}</textarea>
+    <p><small>Avec Portainer, Unraid ou un outil du même genre, utilise plutôt son propre bouton de mise à jour.</small></p>${u.install === 'image' ? `<p><small>Pour tout faire d'un clic la prochaine fois, active le programme de mise à jour : c'est expliqué dans le README.</small></p>` : ''}`
+    : `<p>Cette installation n'utilise pas l'image Docker : remplace le programme comme tu l'as installé, après une sauvegarde.</p>`}
+    </div><div class="modal-ftr"><button type="button" class="btn btn-ghost">Fermer</button>${lines ? '<button type="button" class="btn btn-primary">Copier</button>' : ''}</div></div>`;
+  box.onclick = e => { if (e.target === box) close(); };
+  box.querySelector('.btn-ghost').onclick = close;
+  const copy = box.querySelector('.btn-primary');
+  if (copy) copy.onclick = async () => { try { await navigator.clipboard.writeText(lines.join('\n')); showToast('Commandes copiées'); } catch { box.querySelector('textarea').select(); showToast('Copie les lignes sélectionnées'); } };
+  box.classList.add('open');
+}
+async function startUpdate() {
+  try { state.update = await postJson('/api/update/start', {}); } catch (e) { return showToast(e.status ? e.message : 'Impossible pour le moment.'); }
+  showUpdate(); followUpdate();
+}
+// Pendant la coupure, les demandes échouent : on attend le retour du serveur.
+let following = false;
+async function followUpdate() {
+  if (following) return;
+  following = true;
+  const before = state.update.running;
+  while (state.update.job?.state === 'encours') {
+    await new Promise(r => setTimeout(r, 3000));
+    try { state.update = await api('/api/update'); } catch { }
+  }
+  following = false;
+  if (state.update.running !== before) location.reload(); else showUpdate();
 }
 function updateRow() {
   const u = state.update;
   if (!u) return '';
-  const what = u.allowed ? 'Une fois par jour, le serveur demande à GitHub la dernière version. GitHub voit l\'adresse de ton serveur, pas son numéro de version. Rien ne s\'installe.' : 'Indisponible sur un serveur de secours ou sans recherches Internet.';
+  const what = u.allowed ? 'Une fois par jour, le serveur demande à GitHub la dernière version. GitHub voit l\'adresse de ton serveur, pas son numéro de version. Rien ne s\'installe sans ton clic.' : 'Indisponible sur un serveur de secours ou sans recherches Internet.';
   return `<div class="set-row"><div>Signaler les nouvelles versions<small>${what}</small></div>${u.allowed ? `<input type="checkbox" class="sw" aria-label="Signaler les nouvelles versions" ${u.on ? 'checked' : ''} onchange="changeUpdate({ on: this.checked })" />` : ''}</div>${updateHtml()}`;
 }
 async function changeUpdate(change) {

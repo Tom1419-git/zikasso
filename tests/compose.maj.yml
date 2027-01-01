@@ -1,0 +1,9 @@
+# Essai réel du bouton « Mettre à jour » : registre local et signature simulée (voir maj_reel.py).
+services:
+  zikasso:
+    image: localhost:5000/zikasso:latest
+  mise-a-jour:
+    image: localhost:5000/zikasso-maj:latest
+    network_mode: host
+    environment: { MAJ_IMAGE: "localhost:5000/zikasso", MAJ_ATTENTE: "45", MAJ_PAUSE: "0" }
+    volumes: ["./tests/cosign_essai.sh:/usr/bin/cosign:ro"]
