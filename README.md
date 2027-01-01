@@ -204,7 +204,7 @@ sudo tar czf ../zikasso-sauvegarde.tar.gz .env data
 docker compose up -d
 ```
 
-**Être prévenu d'une nouvelle version** : dans Réglages, l'administrateur peut activer « Signaler les nouvelles versions » (éteint au départ). Le serveur demande alors à GitHub, au plus une fois par jour, la dernière version publiée ; GitHub voit l'adresse du serveur. Rien ne s'installe tout seul.
+**Être prévenu d'une nouvelle version** : dans Réglages, l'administrateur peut activer « Signaler les nouvelles versions » (éteint au départ, à partir de la version 1.2.0). Le message annonce les versions publiées après la tienne. Le serveur demande alors à GitHub, au plus une fois par jour, la dernière version publiée ; GitHub voit l'adresse du serveur. Rien ne s'installe tout seul.
 
 **Mettre à jour**, après une sauvegarde :
 

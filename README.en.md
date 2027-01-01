@@ -204,7 +204,7 @@ sudo tar czf ../zikasso-backup.tar.gz .env data
 docker compose up -d
 ```
 
-**Hear about new versions**: in Settings, the administrator can turn on “Notify about new versions” (off by default). The server then asks GitHub for the latest release, at most once a day; GitHub sees the server address. Nothing installs by itself.
+**Hear about new versions**: in Settings, the administrator can turn on “Notify about new versions” (off by default, from version 1.2.0 on). The message announces versions released after yours. The server then asks GitHub for the latest release, at most once a day; GitHub sees the server address. Nothing installs by itself.
 
 **Update**, after a backup:
 
