@@ -24,11 +24,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
-      - name: L'étiquette correspond au code, déjà sur la branche principale
+      # L'étiquette peut partir juste avant la branche principale : les images sont alors prêtes et publiques
+      # quand le README les propose. Une étiquette posée à côté de cette branche est refusée.
+      - name: L'étiquette correspond au code, dans la suite directe de la branche principale
         run: |
           V=${GITHUB_REF_NAME#v}
           test "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$V"
-          git merge-base --is-ancestor HEAD origin/main
+          git merge-base --is-ancestor HEAD origin/main || git merge-base --is-ancestor origin/main HEAD
           echo "V=$V" >> "$GITHUB_ENV"
       - name: Construire
         run: |

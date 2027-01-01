@@ -45,8 +45,17 @@ def resultat():
     return v["job"] if code == 200 and v["job"] and v["job"]["state"] != "encours" else None
 
 
+def attendre_cinq_minutes():
+    # Sans attendre pour de vrai : l'heure de la dernière mise à jour est reculée, le délai lui-même reste celui du produit.
+    time.sleep(1)
+    run("docker", "exec", ident("mise-a-jour"), "sh", "-c", "sed 's/\"le\":[0-9]*/\"le\":1/' /etat/etat.json > /etat/.recul && chmod 644 /etat/.recul && mv -f /etat/.recul /etat/etat.json")
+
+
 def cliquer():
     attendre("programme prêt", lambda: a.json("GET", "/api/update")[1]["helper"])
+    if a.json("GET", "/api/update")[1]["job"]:
+        check("moins de cinq minutes après : refusé", a.json("POST", "/api/update/start")[0] == 429)
+        attendre_cinq_minutes()
     code, v = a.json("POST", "/api/update/start")
     check("demande acceptée, en cours", code == 200 and v["job"]["state"] == "encours", (code, v))
 
