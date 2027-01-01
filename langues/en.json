@@ -647,6 +647,11 @@
   "Signaler les nouvelles versions": "Notify about new versions",
   "Une fois par jour, le serveur demande à GitHub la dernière version. GitHub voit l'adresse de ton serveur, pas son numéro de version. Rien ne s'installe sans ton clic": "Once a day, the server asks GitHub for the latest version. GitHub sees your server address, not its version number. Nothing is installed unless you click",
   "Mettre à jour": "Update",
+  "Nouvelle version": "New version",
+  "Ta version": "Your version",
+  "Vérifier maintenant": "Check now",
+  "Aucune nouvelle version trouvée": "No new version found",
+  "Ce n'est pas le bon moment pour ce serveur. Réessaie plus tard": "This is not a good time for this server. Try again later",
   "Mise à jour en cours": "Updating",
   "Une sauvegarde est faite d'abord. La musique s'arrête une à deux minutes, puis la page revient toute seule": "A backup is made first. Music stops for a minute or two, then the page comes back on its own",
   "La nouvelle version n'a pas pu être téléchargée. Réessaie plus tard": "The new version could not be downloaded. Try again later",
@@ -832,6 +837,7 @@
   "Pour ton compte, sur tous tes appareils": "For your account, on all your devices"
  },
  "serveur": {
+  "Impossible pour le moment.": "Not possible right now.",
   "Le programme de mise à jour ne répond pas.": "The update helper is not responding.",
   "Une mise à jour est déjà en cours.": "An update is already running.",
   "Attends cinq minutes avant de recommencer.": "Wait five minutes before trying again.",

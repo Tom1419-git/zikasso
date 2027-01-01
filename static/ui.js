@@ -181,6 +181,7 @@ function updateHtml() {
   return `${last}<div class="update-note"><span>La version ${esc(u.version)} est disponible</span>${go('askUpdate()')}<a class="btn btn-ghost btn-sm" href="${esc(u.url)}" target="_blank" rel="noopener noreferrer">Voir</a><button class="btn btn-ghost btn-sm" onclick="changeUpdate({ hide: ${jsArg(u.version)} })">Masquer</button></div>`;
 }
 const UPDATE_REASONS = {
+  moment: 'Ce n\'est pas le bon moment pour ce serveur. Réessaie plus tard.',
   telechargement: 'La nouvelle version n\'a pas pu être téléchargée. Réessaie plus tard.',
   signature: 'La signature officielle n\'a pas pu être vérifiée. Par prudence, rien n\'est installé.',
   compose: 'Cette fois, le fichier compose.yml ou un réglage doit changer aussi. Utilise les commandes.',
@@ -198,7 +199,7 @@ function updateResult(job) {
   const why = UPDATE_REASONS[job.reason] || '', v = esc(job.version);
   if (job.state === 'reussie') return `Mise à jour réussie<small>La version ${v} est en service.</small>`;
   if (job.state === 'remise') return `Ancienne version remise<small>${why} Tes données d'avant la mise à jour sont en place.</small>`;
-  if (job.state === 'bloquee') return `Mise à jour bloquée<small>${why} Regarde le journal avec docker compose logs mise-a-jour</small>`;
+  if (job.state === 'bloquee') return `Mise à jour bloquée<small>${why}${state.update.install ? ' Regarde le journal avec docker compose logs mise-a-jour' : ''}</small>`;
   return job.reason === 'ajour' ? why : `Rien n'a été changé<small>${why}</small>`;
 }
 function askUpdate() {
@@ -240,7 +241,12 @@ function updateRow() {
   const u = state.update;
   if (!u) return '';
   const what = u.allowed ? 'Une fois par jour, le serveur demande à GitHub la dernière version. GitHub voit l\'adresse de ton serveur, pas son numéro de version. Rien ne s\'installe sans ton clic.' : 'Indisponible sur un serveur de secours ou sans recherches Internet.';
-  return `<div class="set-row"><div>Signaler les nouvelles versions<small>${what}</small></div>${u.allowed ? `<input type="checkbox" class="sw" aria-label="Signaler les nouvelles versions" ${u.on ? 'checked' : ''} onchange="changeUpdate({ on: this.checked })" />` : ''}</div>${updateHtml()}`;
+  return `<div class="set-row"><div>Signaler les nouvelles versions<small>${what}</small></div>${u.allowed ? `<input type="checkbox" class="sw" aria-label="Signaler les nouvelles versions" ${u.on ? 'checked' : ''} onchange="changeUpdate({ on: this.checked })" />` : ''}</div>${u.allowed && u.on && u.job?.state !== 'encours' ? `<div class="set-row"><div>Nouvelle version<small>Ta version : ${esc(u.running)}</small></div><button class="btn btn-ghost btn-sm" onclick="checkUpdate(this)">Vérifier maintenant</button></div>` : ''}${updateHtml()}`;
+}
+async function checkUpdate(btn) {
+  btn.disabled = true;
+  try { state.update = await postJson('/api/update', { check: true }); if (!state.update.version) showToast('Aucune nouvelle version trouvée'); } catch (e) { showToast(e.status ? e.message : 'Impossible pour le moment.'); }
+  showUpdate();
 }
 async function changeUpdate(change) {
   try { state.update = await postJson('/api/update', change); } catch { showToast('Impossible pour le moment.'); }

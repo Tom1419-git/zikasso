@@ -61,7 +61,9 @@ obtenir() {
 
 # --- Compose ------------------------------------------------------------------------------------
 projet() {
-  MOI=$(hostname)
+  # L'identifiant de ce conteneur, quel que soit son réseau ou son nom d'hôte.
+  MOI=$(sed -n 's|.*/containers/\([0-9a-f]\{64\}\)/.*|\1|p' /proc/self/mountinfo | head -n 1)
+  [ -n "$MOI" ] || MOI=$(hostname)
   NOM=$(etiquette container "$MOI" com.docker.compose.project)
   DOSSIER=$(etiquette container "$MOI" com.docker.compose.project.working_dir)
   FICHIERS=$(etiquette container "$MOI" com.docker.compose.project.config_files)
@@ -129,8 +131,8 @@ revenir() {
 # --- Une mise à jour -----------------------------------------------------------------------------
 dossiers() { jq -r 'sort_by(.c)[] | "\(.c) \(.s)"'; }
 mettre_a_jour() {
-  relier && prevu=$(compose config --format json) || { refuser compose; return; }
-  c=$(conteneur zikasso); [ -n "$c" ] || { refuser compose; return; }
+  relier && prevu=$(compose config --format json) || { dire "compose.yml illisible d'ici (dossier : ${DOSSIER:-inconnu})"; refuser compose; return; }
+  c=$(conteneur zikasso); [ -n "$c" ] || { dire "conteneur zikasso introuvable"; refuser compose; return; }
   case $(echo "$prevu" | jq -r '.services.zikasso | if .build then "construite" else .image end') in
     "$IMAGE:latest") ;;
     "$IMAGE":*) refuser figee; return ;;
@@ -139,7 +141,7 @@ mettre_a_jour() {
   # Les réglages lus ici doivent désigner les dossiers déjà utilisés, sinon on ne touche à rien.
   a=$(echo "$prevu" | jq '[.services.zikasso.volumes[] | select(.type=="bind") | {c:.target, s:.source}]' | dossiers)
   b=$(docker inspect --format '{{json .Mounts}}' "$c" | jq '[.[] | select(.Type=="bind") | {c:.Destination, s:.Source}]' | dossiers)
-  [ -n "$a" ] && [ "$a" = "$b" ] || { refuser compose; return; }
+  [ -n "$a" ] && [ "$a" = "$b" ] || { dire "les dossiers de compose.yml ne sont pas ceux en service : lance d'abord docker compose up -d"; refuser compose; return; }
 
   ANCIENNE=$(docker inspect --format '{{.Image}}' "$c")
   avant=$(etiquette image "$ANCIENNE" org.opencontainers.image.version)

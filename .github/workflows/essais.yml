@@ -148,6 +148,11 @@ jobs:
           printf 'COMPOSE_PROFILES=maj\nCOMPOSE_FILE=compose.yml:tests/compose.maj.yml\n' >> .env
           docker compose up -d
           docker compose up -d --wait --wait-timeout 120 navidrome zikasso mise-a-jour
+      - name: Le programme de l'image tourne aussi sans Docker
+        run: |
+          docker cp "$(docker compose ps -q zikasso):/usr/local/bin/serveur" serveur-seul
+          { ./serveur-seul x 2>&1 || true; } | grep 'Usage : serveur'
+          mkdir -p /tmp/seul && { APP_DATA_DIR=/tmp/seul APP_MUSIC_DIR=/tmp/seul APP_LISTEN=127.0.0.1:4999 timeout 5 ./serveur-seul 2>&1 || true; } | grep 127.0.0.1:4999
       - run: python3 tests/maj_reel.py
       - if: always()
         run: docker compose ps -a; docker compose logs --no-color --tail 200 mise-a-jour; docker compose logs --no-color --tail 40 zikasso
@@ -155,7 +160,7 @@ jobs:
   passage:
     name: Passage de ${{ matrix.version }} construite à l'image officielle
     strategy:
-      matrix: { version: [v1.0.0, v1.1.0] }
+      matrix: { version: [v1.0.0, v1.1.0, v1.2.0] }
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

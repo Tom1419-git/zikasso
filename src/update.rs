@@ -51,9 +51,15 @@ impl Store {
         json!({ "on": s.on, "allowed": allowed, "version": newer.map(text), "url": newer.map(|v| format!("{RELEASES}/v{}", text(v))) })
     }
 
-    async fn change(&self, on: Option<bool>, hide: Option<&str>) -> Result<(), StatusCode> {
+    async fn change(&self, on: Option<bool>, hide: Option<&str>, check: Option<u64>) -> Result<(), StatusCode> {
         let _guard = self.lock.lock().await;
         let mut s = self.read();
+        // « Vérifier maintenant » : la lecture qui suit interroge GitHub sans attendre demain.
+        if let Some(now) = check {
+            if !s.on { return Err(StatusCode::CONFLICT); }
+            if now.saturating_sub(s.checked) < PAUSE { return Err(StatusCode::TOO_MANY_REQUESTS); }
+            s.checked = 0; s.hidden.clear();
+        }
         if let Some(on) = on { s.on = on; }
         if let Some(v) = hide { s.hidden = text(parse(v).ok_or(StatusCode::BAD_REQUEST)?); }
         write_private_json(&self.path, &s)
@@ -74,7 +80,7 @@ fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.a
 // Le programme de mise à jour (maj/maj.sh) est facultatif et tourne à part. Zikasso dépose un fichier
 // vide et lit un état : ni adresse, ni commande, ni version ne part d'ici.
 const STATES: [&str; 5] = ["encours", "reussie", "remise", "refusee", "bloquee"];
-const REASONS: [&str; 13] = ["telechargement", "signature", "compose", "figee", "construite", "ajour", "ancienne", "arretee", "place", "coupure", "sauvegarde", "demarrage", ""];
+const REASONS: [&str; 14] = ["moment", "telechargement", "signature", "compose", "figee", "construite", "ajour", "ancienne", "arretee", "place", "coupure", "sauvegarde", "demarrage", ""];
 /// Secondes entre deux demandes, comme dans maj.sh.
 const PAUSE: u64 = 300;
 
@@ -128,11 +134,13 @@ pub async fn show(State(st): State<AppState>, headers: HeaderMap) -> Result<Json
 }
 
 #[derive(Deserialize)]
-pub struct Change { on: Option<bool>, hide: Option<String> }
+pub struct Change { on: Option<bool>, hide: Option<String>, #[serde(default)] check: bool }
 
-pub async fn change(State(st): State<AppState>, headers: HeaderMap, Json(c): Json<Change>) -> Result<Json<Value>, StatusCode> {
-    if !is_admin(&headers) { return Err(StatusCode::FORBIDDEN); }
-    st.update.change(c.on, c.hide.as_deref()).await?;
+pub async fn change(State(st): State<AppState>, headers: HeaderMap, Json(c): Json<Change>) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let refuse = |code: StatusCode| (code, Json(json!({ "error": if code == StatusCode::TOO_MANY_REQUESTS { "Attends cinq minutes avant de recommencer." } else { "Impossible pour le moment." } })));
+    if !is_admin(&headers) { return Err(refuse(StatusCode::FORBIDDEN)); }
+    if c.check && (st.cfg.standby || !st.cfg.external_metadata) { return Err(refuse(StatusCode::CONFLICT)); }
+    st.update.change(c.on, c.hide.as_deref(), c.check.then(now)).await.map_err(refuse)?;
     Ok(answer(&st).await)
 }
 
@@ -165,7 +173,7 @@ mod tests {
         let (url, calls) = fake(r#"{"tag_name":"v1.10.0","draft":false,"prerelease":false,"html_url":"https://evil.example"}"#).await;
         let (s, http) = (store(url), reqwest::Client::new());
         assert_eq!(s.view(&http, true, "1.9.0", DAY).await["on"], false);
-        s.change(Some(true), None).await.unwrap();
+        s.change(Some(true), None, None).await.unwrap();
         assert!(s.view(&http, false, "1.9.0", DAY).await["version"].is_null());
         assert_eq!(calls.load(Ordering::SeqCst), 0, "ni éteint, ni en secours");
         let v = s.view(&http, true, "1.9.0", DAY).await;
@@ -173,8 +181,15 @@ mod tests {
         s.view(&http, true, "1.9.0", DAY + 100).await;
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert!(s.view(&http, true, "1.10.0", DAY + 100).await["version"].is_null(), "déjà à jour");
-        s.change(None, Some("1.10.0")).await.unwrap();
+        s.change(None, Some("1.10.0"), None).await.unwrap();
         assert!(s.view(&http, true, "1.9.0", DAY + 100).await["version"].is_null(), "masquée");
+        // « Vérifier maintenant » : pas plus souvent que toutes les cinq minutes, et montre à nouveau la version masquée.
+        assert_eq!(s.change(None, None, Some(DAY + 100)).await, Err(StatusCode::TOO_MANY_REQUESTS));
+        s.change(None, None, Some(DAY + PAUSE)).await.unwrap();
+        assert_eq!(s.view(&http, true, "1.9.0", DAY + PAUSE).await["version"], "1.10.0");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        s.change(Some(false), None, None).await.unwrap();
+        assert_eq!(s.change(None, None, Some(9 * DAY)).await, Err(StatusCode::CONFLICT), "option éteinte");
         std::fs::remove_file(s.path).unwrap();
     }
 
@@ -183,7 +198,7 @@ mod tests {
         for body in ["pas du json", "{\"message\":\"rate limit\"}", r#"{"tag_name":"v9.0.0","draft":false,"prerelease":true}"#] {
             let (url, calls) = fake(body).await;
             let (s, http) = (store(url), reqwest::Client::new());
-            s.change(Some(true), None).await.unwrap();
+            s.change(Some(true), None, None).await.unwrap();
             for t in [DAY, DAY + 5] { assert!(s.view(&http, true, "1.0.0", t).await["version"].is_null()); }
             assert_eq!(calls.load(Ordering::SeqCst), 1);
             std::fs::remove_file(s.path).unwrap();

@@ -84,4 +84,16 @@ jobs:
               test "$(empreinte "$i:$n")" = "$D"
             done
           done
+          # Le même programme sans Docker, tiré de ces images et signé : à joindre à la version GitHub.
+          mkdir fichiers
+          for arch in amd64 arm64; do
+            c=$(docker create --platform "linux/$arch" "$IMAGE:$V-$arch")
+            docker cp "$c:/usr/local/bin/serveur" "fichiers/zikasso-linux-$arch"; docker rm "$c" > /dev/null
+            fichier() { docker run --rm -u 0 -e ACTIONS_ID_TOKEN_REQUEST_TOKEN -e ACTIONS_ID_TOKEN_REQUEST_URL -v "$PWD/fichiers:/f" --entrypoint cosign "$IMAGE-maj:$V-amd64" "$@"; }
+            fichier sign-blob --yes --bundle "/f/zikasso-linux-$arch.sigstore.json" "/f/zikasso-linux-$arch"
+            fichier verify-blob "/f/zikasso-linux-$arch" --bundle "/f/zikasso-linux-$arch.sigstore.json" --certificate-identity "https://github.com/Tom1419-git/zikasso/.github/workflows/images.yml@refs/tags/v$V" --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          done
+          sudo chown -R "$USER" fichiers && chmod -R a+r fichiers
           docker logout ghcr.io
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: fichiers, path: fichiers, if-no-files-found: error }
